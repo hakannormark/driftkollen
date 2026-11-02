@@ -12,7 +12,10 @@ async function proxy(kind,request,ctx){
 }
 export default {async fetch(request,env,ctx){const url=new URL(request.url);if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405,headers:{...HEADERS,Allow:'GET, HEAD'}});let response;if(url.pathname==='/api/snapshot'){
  if(!dataBytes){const binary=atob(SNAPSHOT);dataBytes=Uint8Array.from(binary,c=>c.charCodeAt(0))}
- response=new Response(request.method==='HEAD'?null:dataBytes,{headers:{...HEADERS,'Content-Type':'application/json; charset=utf-8','Content-Encoding':'gzip','Cache-Control':'no-cache'}})
+ // Return decoded JSON. The hosting gateway owns HTTP content encoding and may
+ // rewrite Content-Encoding; sending gzip bytes here can expose them to res.json().
+ const body=request.method==='HEAD'?null:new Blob([dataBytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+ response=new Response(body,{headers:{...HEADERS,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-cache'}})
  }else if(url.pathname==='/api/latest'||url.pathname==='/api/production')response=await proxy(url.pathname.split('/').at(-1),request,ctx);
  else if(ROUTES[url.pathname]){const [type,body]=ROUTES[url.pathname];response=new Response(request.method==='HEAD'?null:body,{headers:{...HEADERS,'Content-Type':type,'Cache-Control':url.pathname==='/'?'no-cache':'public, max-age=300'}})}
  else response=new Response('Sidan finns inte',{status:404,headers:HEADERS});return response}};
