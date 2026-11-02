@@ -1,0 +1,13 @@
+data/raw/
+data/threads/
+node_modules/
+dist/
+*.tar.gz
+.DS_Store
+
+data/latest.json
+data/messages.json
+data/nuclear.json
+data/*.log
+
+__pycache__/

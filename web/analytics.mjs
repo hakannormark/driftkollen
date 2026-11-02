@@ -1,0 +1,52 @@
+export const FUELS={14:['Kärnkraft','nuclear'],12:['Vattenkraft','hydro'],11:['Vattenkraft','hydro'],10:['Vattenkraft','hydro'],19:['Vindkraft','wind'],18:['Vindkraft','wind'],15:['Solkraft','solar']};
+export const fuelKey=n=>FUELS[n]?.[1]||'thermal';
+export const fuelName=k=>({nuclear:'Kärnkraft',hydro:'Vattenkraft',wind:'Vindkraft',solar:'Solkraft',thermal:'Övrig produktion',all:'Alla kraftslag'}[k]||k);
+export function displayName(s){return s.replace(/Block\s*/gi,'').replace(/\s+/g,' ').replace(/^FORSMARK-/,'Forsmark ').replace(/^OSKARSHAMN-/,'Oskarshamn ').replace(/^RINGHALS-/,'Ringhals ')}
+export function makeEvents(data){
+ let events=[];
+ for(const t of data.threads){
+  const ids=new Set(t.versions.flatMap(v=>v.units.map(u=>u.id)));
+  for(const id of ids){
+   const vs=t.versions.map(v=>{const us=v.units.filter(u=>u.id===id);if(!us.length)return null;const ps=us.flatMap(u=>u.periods).filter(p=>p[0]&&p[1]&&p[1]>p[0]);if(!ps.length)return null;return {...v,units:us,start:Math.min(...ps.map(p=>p[0])),end:Math.max(...ps.map(p=>p[1])),mw:Math.max(...ps.map(p=>Number(p[2])||0))}}).filter(Boolean).sort((a,b)=>a.v-b.v);
+   if(!vs.length)continue;
+   const last=vs.at(-1),u=last.units[0];
+   events.push({id:t.id,key:t.id+'|'+id,unit:id,name:displayName(u.name),fuel:fuelKey(u.fuel),area:u.area||'—',publisher:t.publisher,versions:vs,last,first:vs[0],start:last.start,end:last.end,type:last.type,cancelled:last.status===3,complete:t.complete&&vs[0].v===1&&vs.length===t.versions.length});
+  }
+ }
+ return events;
+}
+export function selectEvents(events,f){return events.filter(e=>(f.fuel==='all'||e.fuel===f.fuel)&&(!f.unit||e.unit===f.unit)&&(!f.type||e.type===+f.type)&&e.start<f.to&&e.end>f.from)}
+export function compare(e,{baseline='first',tolerance=1,now=Date.now()/1000}={}){
+ const b=baseline==='prestart'?[...e.versions].reverse().find(v=>v.pub<=e.first.start):e.first;
+ const eligible=!!b&&e.complete&&!e.cancelled&&e.end<=now&&e.start<now;
+ const delta=b?(e.end-b.end)/3600:null;
+ const durationDelta=b?((e.end-e.start)-(b.end-b.start))/3600:null;
+ const startDelta=b?(e.start-b.start)/3600:null;
+ const changes=[];
+ for(let i=1;i<e.versions.length;i++){const old=e.versions[i-1],v=e.versions[i],hours=(v.end-old.end)/3600;if(hours>tolerance)changes.push({v:v.v,pub:v.pub,old:old.end,end:v.end,hours,lead:(old.end-v.pub)/3600})}
+ return {baseline:b,eligible,delta,durationDelta,startDelta,durationHeld:eligible&&Math.abs(durationDelta)<=tolerance,durationExtended:eligible&&durationDelta>tolerance,durationEarlier:eligible&&durationDelta< -tolerance,onTime:eligible&&Math.abs(delta)<=tolerance,extended:eligible&&delta>tolerance,earlier:eligible&&delta< -tolerance,changes};
+}
+export function summarize(events,opts={}){
+ const active=events.filter(e=>!e.cancelled),comp=active.map(e=>compare(e,opts)),eligible=comp.filter(c=>c.eligible),changes=comp.flatMap(c=>c.changes);
+ return {durationHeld:eligible.filter(c=>c.durationHeld).length,durationExtended:eligible.filter(c=>c.durationExtended).length,durationEarlier:eligible.filter(c=>c.durationEarlier).length,count:active.length,cancelled:events.length-active.length,eligible:eligible.length,onTime:eligible.filter(c=>c.onTime).length,extended:eligible.filter(c=>c.extended).length,earlier:eligible.filter(c=>c.earlier).length,late:changes.filter(c=>c.lead<24).length,after:changes.filter(c=>c.lead<0).length,changes:changes.length,incomplete:events.filter(e=>!e.complete).length,medianExtension:median(eligible.filter(c=>c.extended).map(c=>c.delta))};
+}
+export function median(xs){if(!xs.length)return null;let a=[...xs].sort((a,b)=>a-b),m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2}
+// Integrate the maximum overlapping unavailability per generating unit. Sum distinct
+// generators within a station, bounded by the reported station capacity. Whole-station
+// records are combined by max, never added to their own generators.
+export function lossSegments(events,from,to){
+ const parents=new Map();
+ for(const e of events){if(e.cancelled)continue;for(const u of e.last.units){for(const p of u.periods){const a=Math.max(from,p[0]),b=Math.min(to,p[1]),mw=Number(p[2]);if(!(b>a&&mw>=0))continue;let group=parents.get(u.id);if(!group)parents.set(u.id,group={capacity:0,changes:[]});group.capacity=Math.max(group.capacity,+u.capacity||0);const token=e.id+'|'+u.sub+'|'+p.join(',');const sub=u.sub===u.id?'whole':u.sub;group.changes.push({t:a,token,sub,mw,capacity:+u.capacity||0,add:true},{t:b,token,sub,mw,capacity:+u.capacity||0,add:false})}}}
+ let segments=[];
+ for(const group of parents.values()){
+  const changes=group.changes.sort((a,b)=>a.t-b.t),active=new Map();let prev=changes[0]?.t;
+  for(let i=0;i<changes.length;){const time=changes[i].t;if(time>prev&&active.size){const subs=new Map();for(const r of active.values())subs.set(r.sub,Math.max(subs.get(r.sub)||0,r.mw));let parts=0;for(const [s,n]of subs)if(s!=='whole')parts+=n;let mw=Math.max(subs.get('whole')||0,parts),capacity=Math.max(...[...active.values()].map(r=>r.capacity));if(capacity)mw=Math.min(mw,capacity);if(mw)segments.push([prev,time,mw])}while(i<changes.length&&changes[i].t===time){const r=changes[i++];if(r.add)active.set(r.token,r);else active.delete(r.token)}prev=time}
+ }
+ return segments;
+}
+export function bins(segments,from,to,n=12){const w=(to-from)/n,out=Array(n).fill(0);for(const [a,b,mw]of segments){let i=Math.max(0,Math.floor((a-from)/w));while(i<n&&from+i*w<b){let hours=Math.max(0,Math.min(b,from+(i+1)*w)-Math.max(a,from+i*w))/3600;out[i]+=hours*mw/1000;i++}}return out}
+export function productionIn(data,from,to){return data.production.filter(r=>Date.parse(r.utc)/1000>=from&&Date.parse(r.utc)/1000<to)}
+export function dayHours(date){const start=new Date(date+'T12:00:00Z');const y=start.getUTCFullYear(),m=start.getUTCMonth(); // EU DST: last Sunday in March/October.
+ const lastSunday=month=>{const d=new Date(Date.UTC(y,month+1,0));return d.getUTCDate()-d.getUTCDay()};
+ if(m===2&&start.getUTCDate()===lastSunday(2))return 23;if(m===9&&start.getUTCDate()===lastSunday(9))return 25;return 24;
+}

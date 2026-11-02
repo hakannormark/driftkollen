@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';
+import {makeEvents,compare,summarize,selectEvents,lossSegments,bins,dayHours,productionIn} from '../web/analytics.mjs';
+let checks=0;function test(name,fn){fn();checks++;console.log('✓',name)}
+const v=(n,pub,start,end,units=[])=>({v:n,pub,start,end,units,status:1,type:1});
+const e=(a,b)=>({id:'one',complete:true,cancelled:false,first:a,last:b,versions:[a,b],start:b.start,end:b.end});
+test('Sluttider jämförs inom en symmetrisk tolerans',()=>{const x=e(v(1,0,3600,7200),v(2,3600,3600,9000));assert.equal(compare(x,{now:10000,tolerance:1}).onTime,true);assert.equal(compare(x,{now:10000,tolerance:0}).extended,true)});
+test('Annullerade, pågående och ofullständiga kedjor exkluderas från andelar',()=>{const x=e(v(1,0,100,200),v(2,100,100,400));for(const modify of [{cancelled:true},{complete:false}])assert.equal(compare({...x,...modify},{now:1000}).eligible,false);assert.equal(compare(x,{now:300}).eligible,false)});
+test('Baslinje före start exkluderar kedjor utan ett sådant besked',()=>{const x=e(v(1,200,100,300),v(2,250,100,500));assert.equal(compare(x,{baseline:'prestart',now:1000}).eligible,false)});
+test('Sent ändringsbesked mäts mot föregående sluttid',()=>{const x=e(v(1,0,100,7200),v(2,9000,100,20000));let c=compare(x,{now:30000});assert.equal(c.changes[0].lead,-.5);assert.equal(summarize([x],{now:30000}).after,1)});
+test('Flytt av helt stopp ändrar inte rapporterad varaktighet',()=>{const x=e(v(1,0,100,200),v(2,50,7300,7400));const c=compare(x,{now:10000,tolerance:0});assert.equal(c.delta,2);assert.equal(c.durationDelta,0);assert.equal(c.durationHeld,true);assert.equal(c.durationExtended,false)});
+test('Längre varaktighet kan förekomma med oförändrad sluttid',()=>{const x=e(v(1,0,3700,7300),v(2,50,100,7300));const c=compare(x,{now:10000,tolerance:0});assert.equal(c.delta,0);assert.equal(c.durationDelta,1);assert.equal(c.durationExtended,true)});
+const ue=(id,sub,mw,a,b,cap=100)=>({id,sub,capacity:cap,periods:[[a,b,mw,cap-mw]]});
+const le=(id,units,cancelled=false)=>({id,cancelled,last:{units}});
+const integral=ss=>ss.reduce((a,[s,e,mw])=>a+(e-s)*mw,0);
+test('Överlappande meddelanden dubbelräknas inte',()=>{let seg=lossSegments([le('a',[ue('u','u',100,0,10)]),le('b',[ue('u','u',80,5,15)])],0,15);assert.equal(integral(seg),1400)});
+test('Generatorer summeras men hela anläggningen läggs inte ovanpå',()=>{let seg=lossSegments([le('a',[ue('u','g1',40,0,10)]),le('b',[ue('u','g2',30,0,10)]),le('c',[ue('u','u',60,0,10)])],0,10);assert.equal(integral(seg),700)});
+test('Summa begränsas av anläggningseffekt, och annullering räknas inte',()=>{let seg=lossSegments([le('a',[ue('u','g1',80,0,10)]),le('b',[ue('u','g2',80,0,10)]),le('c',[ue('other','other',100,0,10)],true)],0,10);assert.equal(integral(seg),1000)});
+test('Integralen klipps till perioden och bevaras i intervall',()=>{let seg=lossSegments([le('a',[ue('u','u',100,0,7200)])],1800,5400);assert.equal(integral(seg),360000);assert.equal(bins(seg,1800,5400,4).reduce((a,b)=>a+b,0),.1)});
+test('Svenska sommartidsdygn innehåller 23/25 timmar',()=>{assert.equal(dayHours('2026-03-29'),23);assert.equal(dayHours('2026-10-25'),25);assert.equal(dayHours('2026-10-26'),24)});
+const data=JSON.parse(fs.readFileSync(new URL('../data/snapshot.json',import.meta.url),'utf8')),events=makeEvents(data);
+test('Importen har inga duplicerade messageId/versioner',()=>{const ids=new Set();for(const t of data.threads)for(const v of t.versions){let id=t.id+'|'+v.v;assert(!ids.has(id));ids.add(id)}assert.equal(ids.size,data.meta.versionCount)});
+test('Snapshotstatistik, täckning och nämnare stämmer med datasetet',()=>{assert.equal(data.threads.length,data.meta.threadCount);assert.equal(data.threads.filter(t=>!t.complete).length,data.meta.incompleteChains);assert(data.production.length>1500);assert(data.reactors.filter(r=>r.statusCode==='1O'&&r.lifetimeFactor).length===6);assert(data.production.every(p=>p.date<data.meta.generatedAt.slice(0,10)))});
+test('Andelarna summerar till samtliga jämförbara kedjor, även för full historik',()=>{let s=summarize(events,{now:Date.parse(data.meta.generatedAt)/1000});assert.equal(s.eligible,s.onTime+s.extended+s.earlier);assert(s.eligible>5000);assert(s.late<=s.changes)});
+console.log(`${checks} kontroller godkända. ${events.length} anläggningskedjor analyserade.`);

@@ -1,0 +1,3 @@
+import http from 'node:http';import fs from 'node:fs';
+const port=Number(process.env.DRIFTKOLLEN_PORT||8917);const workerPath=new URL('../worker/index.js',import.meta.url);let handler,mtime=0;
+http.createServer(async(req,res)=>{try{const current=fs.statSync(workerPath).mtimeMs;if(current!==mtime){handler=(await import(workerPath.href+'?v='+current)).default;mtime=current}const request=new Request('http://localhost:'+port+req.url,{method:req.method});const result=await handler.fetch(request,{},{});res.writeHead(result.status,Object.fromEntries(result.headers));res.end(Buffer.from(await result.arrayBuffer()))}catch(e){res.writeHead(500,{'Content-Type':'text/plain'});res.end(String(e))}}).listen(port,'127.0.0.1',()=>console.log('Local: http://localhost:'+port));
