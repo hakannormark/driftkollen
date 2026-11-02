@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';
-import {makeEvents,compare,summarize,selectEvents,lossSegments,bins,dayHours,productionIn} from '../web/analytics.mjs';
+import {makeEvents,compare,summarize,selectEvents,lossSegments,bins,dayHours,productionIn,revisionSeries} from '../web/analytics.mjs';
 let checks=0;function test(name,fn){fn();checks++;console.log('✓',name)}
 const v=(n,pub,start,end,units=[])=>({v:n,pub,start,end,units,status:1,type:1});
 const e=(a,b)=>({id:'one',complete:true,cancelled:false,first:a,last:b,versions:[a,b],start:b.start,end:b.end});
@@ -9,6 +9,9 @@ test('Baslinje före start exkluderar kedjor utan ett sådant besked',()=>{const
 test('Sent ändringsbesked mäts mot föregående sluttid',()=>{const x=e(v(1,0,100,7200),v(2,9000,100,20000));let c=compare(x,{now:30000});assert.equal(c.changes[0].lead,-.5);assert.equal(summarize([x],{now:30000}).after,1)});
 test('Flytt av helt stopp ändrar inte rapporterad varaktighet',()=>{const x=e(v(1,0,100,200),v(2,50,7300,7400));const c=compare(x,{now:10000,tolerance:0});assert.equal(c.delta,2);assert.equal(c.durationDelta,0);assert.equal(c.durationHeld,true);assert.equal(c.durationExtended,false)});
 test('Längre varaktighet kan förekomma med oförändrad sluttid',()=>{const x=e(v(1,0,3700,7300),v(2,50,100,7300));const c=compare(x,{now:10000,tolerance:0});assert.equal(c.delta,0);assert.equal(c.durationDelta,1);assert.equal(c.durationExtended,true)});
+test('Versionsstaplar räknar förlängningar separat från flytt av hela stopp',()=>{const x=e(v(1,0,100,7300),v(2,50,7300,14500));const r=revisionSeries(x,0);assert.equal(r.extensionCount,0);assert.equal(r.endPushCount,1);assert.equal(r.netHours,0)});
+test('Förkortning följd av ny förlängning adderas inte till nettolängden',()=>{const vs=[v(1,0,100,7300),v(2,50,100,14500),v(3,60,100,10900),v(4,70,100,12700)];const x={...e(vs[0],vs[3]),versions:vs};const r=revisionSeries(x,0);assert.equal(r.extensionCount,2);assert.equal(r.shorteningCount,1);assert.equal(r.netHours,1.5);assert.equal(r.ratio,1.75);assert.equal(r.rows[3].extensionNumber,2)});
+test('Versionsluckor får inga påhittade förlängningsantal',()=>{const x={...e(v(1,0,100,7300),v(4,50,100,14500)),complete:false};const r=revisionSeries(x,0);assert.equal(r.extensionCount,0);assert.equal(r.rows[1].consecutive,false);assert.equal(r.netHours,2)});
 const ue=(id,sub,mw,a,b,cap=100)=>({id,sub,capacity:cap,periods:[[a,b,mw,cap-mw]]});
 const le=(id,units,cancelled=false)=>({id,cancelled,last:{units}});
 const integral=ss=>ss.reduce((a,[s,e,mw])=>a+(e-s)*mw,0);

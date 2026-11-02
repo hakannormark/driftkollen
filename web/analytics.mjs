@@ -31,6 +31,23 @@ export function summarize(events,opts={}){
  return {durationHeld:eligible.filter(c=>c.durationHeld).length,durationExtended:eligible.filter(c=>c.durationExtended).length,durationEarlier:eligible.filter(c=>c.durationEarlier).length,count:active.length,cancelled:events.length-active.length,eligible:eligible.length,onTime:eligible.filter(c=>c.onTime).length,extended:eligible.filter(c=>c.extended).length,earlier:eligible.filter(c=>c.earlier).length,late:changes.filter(c=>c.lead<24).length,after:changes.filter(c=>c.lead<0).length,changes:changes.length,incomplete:events.filter(e=>!e.complete).length,medianExtension:median(eligible.filter(c=>c.extended).map(c=>c.delta))};
 }
 export function median(xs){if(!xs.length)return null;let a=[...xs].sort((a,b)=>a-b),m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2}
+// Preserve every reported plan. Duration extensions and calendar shifts are
+// distinct; shortening and then extending again must not be added to net growth.
+export function revisionSeries(event,tolerance=1){
+ let extensionCount=0,endPushCount=0,shorteningCount=0;
+ const rows=event.versions.map((v,i)=>{
+  const old=event.versions[i-1],hours=(v.end-v.start)/3600;
+  const delta=old?hours-(old.end-old.start)/3600:0;
+  const endDelta=old?(v.end-old.end)/3600:0,startDelta=old?(v.start-old.start)/3600:0;
+  const consecutive=!!old&&v.v===old.v+1;
+  const extension=consecutive&&delta>tolerance,shortening=consecutive&&delta< -tolerance;
+  if(extension)extensionCount++;if(shortening)shorteningCount++;
+  if(consecutive&&endDelta>tolerance)endPushCount++;
+  return {version:v.v,pub:v.pub,start:v.start,end:v.end,hours,delta,endDelta,startDelta,lead:old?(old.end-v.pub)/3600:null,consecutive,extension,shortening,extensionNumber:extension?extensionCount:null};
+ });
+ const first=rows[0],last=rows.at(-1);
+ return {rows,first,last,extensionCount,endPushCount,shorteningCount,netHours:last.hours-first.hours,ratio:first.hours>0?last.hours/first.hours:null,complete:event.complete};
+}
 // Integrate the maximum overlapping unavailability per generating unit. Sum distinct
 // generators within a station, bounded by the reported station capacity. Whole-station
 // records are combined by max, never added to their own generators.

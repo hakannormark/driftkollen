@@ -46,3 +46,11 @@ PRIS-reaktordata är hämtad från det publika API:t som används av IAEA:s egen
 Sites-identitet och audience finns i `.openai/hosting.json`/Sites. Standard är privat åtkomst för ägaren. `scripts/build.sh` bäddar in komprimerad snapshot och webbfiler i en Worker ESM, utan externa kodpaket. Servern tillåter endast fasta publika datakällor och GET/HEAD; användaren kan inte ange godtyckliga proxy-URL:er. Fel från en extern källa ersätter inte historiken med påhittade värden.
 
 CSV kan exporteras för valda störningsrader eller produktionsdygn. Originalmeddelanden är länkade i varje versionskedja; full snapshot och enskilda kedjor kan hämtas som JSON.
+
+## Horisontella incidentdiagram
+
+Översikten och prognosvyn visar nu ursprunglig och senaste rapporterade stopplängd med horisontella staplar på gemensam dygnsskala. Varje händelse kan fällas ut till en stapel per meddelandeversion, med publicering, rapporterad start/sluttid, ändrad varaktighet och varsel mot föregående sluttid. Samma diagram finns i händelsedialogerna.
+
+Diagrammen utgår uttryckligen från första publiceringen. Förlängningar av varaktigheten räknas separat från framflyttningar av sluttiden; en ren kalenderflytt ger ingen förlängning av längden. Förkortningar och återkommande förlängningar bevaras i ordning och summeras inte som ett konstlat nettobortfall. Över versionsluckor räknas ingen okänd förlängning. Pågående händelser är märkta som prognoser, och senaste rapporterade slut betecknas inte som verifierad faktisk återstart.
+
+`node scripts/test-incident-bars.mjs` kontrollerar diagrammens verkliga underlag och antal versioner. `revisionSeries` i `web/analytics.mjs` är den testade beräkningskällan för den här vyn.
