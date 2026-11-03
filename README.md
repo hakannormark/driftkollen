@@ -21,7 +21,7 @@ Livelägets karta visar dagen före-pris för aktuellt intervall per elområde o
 
 ## Kör lokalt
 
-Node.js 20+ och Python 3.11+ samt curl. Inga npm-beroenden behövs.
+Node.js 22.13+ och Python 3.11+ samt curl. Inga npm-beroenden behövs.
 
 ```sh
 node scripts/generate-worker.mjs

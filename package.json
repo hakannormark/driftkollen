@@ -6,5 +6,8 @@
     "test": "node scripts/check.mjs",
     "build": "bash scripts/build.sh",
     "validate": "node scripts/validate-artifact.mjs"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }
