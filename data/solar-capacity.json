@@ -1,0 +1,243 @@
+{
+  "referenceDate": "2025-12-31",
+  "retrievedAt": "2026-11-03",
+  "areaMW": {
+    "SE1": 49.0,
+    "SE2": 215.0,
+    "SE3": 3720.0,
+    "SE4": 1558.0
+  },
+  "sizeMW": {
+    "small": 3013.22,
+    "medium": 1853.74,
+    "large": 674.42
+  },
+  "sources": [
+    {
+      "name": "Energimyndigheten / SCB · installerad generatoreffekt per elområde",
+      "url": "https://www.statistikdatabasen.scb.se/pxweb/sv/ssd/START__EN__EN0105__EN0105A/AnlInstEffBrProd/",
+      "api": "https://api.scb.se/OV0104/v1/doris/sv/ssd/START/EN/EN0105/EN0105A/AnlInstEffBrProd",
+      "updated": "2026-10-08T06:00:00Z"
+    },
+    {
+      "name": "Energimyndigheten · nationell effekt per storleksklass",
+      "url": "https://www.energimyndigheten.se/statistik/officiell-energistatistik/tillforsel-och-anvandning/natanslutna-solcellsanlaggningar/",
+      "api": "https://pxexternal.energimyndigheten.se/api/v1/sv/Energimyndighetens_statistikdatabas/Officiell_energistatistik/Natanslutna_solcellsanlaggningar/EN0123_1.px",
+      "updated": "2026-04-07T07:00:00Z"
+    }
+  ],
+  "raw": {
+    "areas": {
+      "columns": [
+        {
+          "code": "Elomrade",
+          "text": "elområde",
+          "type": "d"
+        },
+        {
+          "code": "Kraftslag",
+          "text": "kraftslag",
+          "type": "d"
+        },
+        {
+          "code": "Tid",
+          "text": "år",
+          "type": "t"
+        },
+        {
+          "code": "000006HP",
+          "text": "Installerad generatoreffekt, MW",
+          "type": "c"
+        }
+      ],
+      "comments": [],
+      "data": [
+        {
+          "key": [
+            "00",
+            "sol",
+            "2025"
+          ],
+          "values": [
+            "5542"
+          ]
+        },
+        {
+          "key": [
+            "SE1",
+            "sol",
+            "2025"
+          ],
+          "values": [
+            "49"
+          ]
+        },
+        {
+          "key": [
+            "SE2",
+            "sol",
+            "2025"
+          ],
+          "values": [
+            "215"
+          ]
+        },
+        {
+          "key": [
+            "SE3",
+            "sol",
+            "2025"
+          ],
+          "values": [
+            "3720"
+          ]
+        },
+        {
+          "key": [
+            "SE4",
+            "sol",
+            "2025"
+          ],
+          "values": [
+            "1558"
+          ]
+        }
+      ],
+      "metadata": [
+        {
+          "infofile": "EN0105",
+          "updated": "2026-10-08T06:00:00Z",
+          "label": "Installerad generatoreffekt, MW efter elområde, kraftslag, år och tabellinnehåll",
+          "source": "Statens energimyndighet"
+        }
+      ]
+    },
+    "sizes": {
+      "columns": [
+        {
+          "code": "År",
+          "text": "År",
+          "type": "t"
+        },
+        {
+          "code": "Region",
+          "text": "Region",
+          "type": "d"
+        },
+        {
+          "code": "Effektklass",
+          "text": "Effektklass",
+          "type": "d"
+        },
+        {
+          "code": "Kategori",
+          "text": "Kategori",
+          "type": "d"
+        },
+        {
+          "code": "Nätanslutna solcellsanläggningar, antal och installerad effekt, fr.o.m. år 2016 -",
+          "text": "Nätanslutna solcellsanläggningar, antal och installerad effekt, fr.o.m. år 2016 -",
+          "type": "c"
+        }
+      ],
+      "comments": [],
+      "data": [
+        {
+          "key": [
+            "9",
+            "0",
+            "0",
+            "0"
+          ],
+          "values": [
+            "283696.00"
+          ]
+        },
+        {
+          "key": [
+            "9",
+            "0",
+            "0",
+            "1"
+          ],
+          "values": [
+            "3013.22"
+          ]
+        },
+        {
+          "key": [
+            "9",
+            "0",
+            "1",
+            "0"
+          ],
+          "values": [
+            "30705.00"
+          ]
+        },
+        {
+          "key": [
+            "9",
+            "0",
+            "1",
+            "1"
+          ],
+          "values": [
+            "1853.74"
+          ]
+        },
+        {
+          "key": [
+            "9",
+            "0",
+            "2",
+            "0"
+          ],
+          "values": [
+            "178.00"
+          ]
+        },
+        {
+          "key": [
+            "9",
+            "0",
+            "2",
+            "1"
+          ],
+          "values": [
+            "674.42"
+          ]
+        },
+        {
+          "key": [
+            "9",
+            "0",
+            "3",
+            "0"
+          ],
+          "values": [
+            "314579.00"
+          ]
+        },
+        {
+          "key": [
+            "9",
+            "0",
+            "3",
+            "1"
+          ],
+          "values": [
+            "5541.37"
+          ]
+        }
+      ],
+      "metadata": [
+        {
+          "updated": "2026-04-07T07:00:00Z",
+          "label": "Nätanslutna solcellsanläggningar, antal och installerad effekt, fr.o.m. år 2016 - efter År, Region, Effektklass och Kategori",
+          "source": "Energimyndigheten"
+        }
+      ]
+    }
+  }
+}

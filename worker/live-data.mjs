@@ -1,4 +1,5 @@
 import {LIVE_AREA_CONFIG,LIVE_CONNECTIONS} from '../web/live-zones.mjs';
+import {estimateSolar,solarWeatherUrl} from './solar-model.mjs';
 // Fixed upstream endpoints only. Credentials and raw upstream errors never leave this module.
 const LIVE_COUNTRY='10YSE-1--------K';
 const LIVE_ZONES=Object.fromEntries(Object.entries(LIVE_AREA_CONFIG).map(([area,c])=>[area,c.id]));
@@ -113,6 +114,7 @@ async function liveEntsoe(params,env,start,end,timeoutMs=25000){
 }
 export async function fetchLivePart(kind,env,{now=Date.now()/1000,baseline='2026-11-02T00:00:00Z',area='all'}={}){
  const fetchedAt=now,today=Math.floor(now/86400)*86400,from=Math.floor((now-24*3600)/900)*900,to=Math.floor(now/900)*900;
+ if(kind==='solar')return estimateSolar(await liveRead(solarWeatherUrl()),{now});
  if(kind==='system'){
   const domain=area==='all'?LIVE_COUNTRY:LIVE_ZONES[area];if(!domain)throw Error('unknown_area');const days=[today-86400,today];const g=[],l=[],errors=[];
   await Promise.all(days.map(async d=>{const rs=await Promise.allSettled([liveEntsoe({documentType:'A75',processType:'A16',in_Domain:domain},env,d,d+86400),liveEntsoe({documentType:'A65',processType:'A16',outBiddingZone_Domain:domain},env,d,d+86400)]);rs.forEach((r,i)=>{if(r.status==='fulfilled')(i?l:g).push(...r.value);else errors.push(i?'load':'generation')})}));
@@ -145,6 +147,7 @@ export async function fetchLivePart(kind,env,{now=Date.now()/1000,baseline='2026
  throw Error('unknown_live_part');
 }
 export function livePartScore(kind,d,now){
+ if(kind==='solar')return d?.areas?.find(a=>a.area==='all')?.rows?.findLast(r=>r.mw!==null)?.end||0;
  if(kind==='system')return d?.rows?.findLast(r=>r.total!==null&&r.load!==null)?.end||0;
  if(kind==='prices')return d?.areas?.filter(a=>a.points.some(p=>p.start<=now&&p.end>now)).length||0;
  if(kind==='flows')return d?.complete?d.time:0;
@@ -152,7 +155,7 @@ export function livePartScore(kind,d,now){
  return 0;
 }
 export async function liveEndpoint(kind,env,request,ctx,baseline,initial={}){
- const ttls={system:300,prices:900,flows:900,frequency:60,outages:300,operators:60};if(!ttls[kind])return Response.json({error:'unknown_live_part'},{status:404});
+ const ttls={solar:1800,system:300,prices:900,flows:900,frequency:60,outages:300,operators:60};if(!ttls[kind])return Response.json({error:'unknown_live_part'},{status:404});
  const area=new URL(request.url).searchParams.get('area')||'all';if(area!=='all'&&!Object.hasOwn(LIVE_ZONES,area))return Response.json({error:'unknown_area'},{status:400});
  const cacheId=kind+'|'+(['system','flows'].includes(kind)?area:'all'),now=Date.now()/1000,recentFailure=liveFailures.get(cacheId),headers={'Cache-Control':'no-store'};
  if(recentFailure&&now-recentFailure.at<60)return Response.json(recentFailure.body,{headers});
