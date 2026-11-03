@@ -88,3 +88,25 @@ Beräkningen använder exakta profilgränser, förenar överlapp per generator o
 Förlängningsmarkeringen visar delar som lagts till av direkt efterföljande versioner där både varaktighet och sluttid ökade mer än toleransen, med överlappande gamla och nya intervall. Rena kalenderflyttar markeras inte som förlängning. Förlängningsfönstren klipps till senaste positiva MW-profil, så återtagna eller senare förkortade delar inte ligger kvar. Sammanställningen är retrospektiv och verifierar inte faktisk återstart.
 
 `node scripts/test-reactor-year.mjs` täcker års-/sommargränser, fullstopp kontra delvis nedsättning, noll-MW-profiler, överlapp, generatorer, förlängningar, rena kalenderflyttar, versionsluckor, avställda reaktorer, prognoser och verkliga källrader. Årsvyn exporterar även hela tidsindelningen till CSV.
+
+## Liveläge
+
+`#live` hämtar sex separata datadelar via `/api/live/`: `system`, `prices`,
+`flows`, `frequency`, `outages` och `operators`. ENTSO-E använder enbart
+serverhemligheten `ENTSOE_TOKEN`; webbläsaren får aldrig token eller källans
+anrops-URL. Lokal förhandsvisning läser samma variabel från processmiljön.
+
+Webbläsaren kontrollerar data var 60:e sekund när vyn är synlig. Servercache:
+produktion/last och UMM 5 minuter, priser/flöden 15 minuter,
+operatörsvärden/frekvens 1 minut. Misslyckade anrop får en minuts paus före nytt
+försök. Källor uppdateras oberoende och senast verifierade svar behåller sin
+mättid vid fel. Produktionssummor kräver ett gemensamt intervall för alla
+publicerade kraftslag; nationellt nettoflöde kräver samtliga konfigurerade
+förbindelser i samma period. Frekvensvärden med oförenliga tidsuppgifter döljs.
+
+`data/live-seed.json` är en daterad startkopia från verifierade källanrop.
+Den används om serverns cache är tom och som reserv vid källfel. Den är ingen
+schemalagd insamling och ska inte dateras om utan ny hämtning. Rutinuppdateringar
+sker via API:erna; permanent historikinsamling och återspelning återstår som en
+separat utbyggnad. Kör `node scripts/test-live.mjs` för parser-, tids-,
+täcknings-, cache- och felhanteringstester och bygg därefter Worker-artefakten.
