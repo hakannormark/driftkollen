@@ -41,3 +41,11 @@ try{
 }finally{globalThis.fetch=original;}
 assert.equal(solarWeatherUrl().searchParams.get('timezone'),'GMT');
 console.log('Solar: physics bounds, self-use only, previous-hour timing, national sums, missing weather, strict area/interval joins, chart/card and shared weather cache passed.');
+const {loadLiveSolar}=await import('../web/live-solar.mjs');let browserCalls=0;
+const fallbackFetch=async (url,options)=>{if(String(url).startsWith('/api/'))return Response.json({status:'unavailable',error:'source_rate_limit'});browserCalls++;assert.equal(new URL(url).origin,'https://api.open-meteo.com');assert.equal(options.credentials,'omit');assert.equal(options.referrerPolicy,'no-referrer');return Response.json(weather());};
+const fallback=await loadLiveSolar(fallbackFetch,{now});assert.equal(fallback.weatherAccess,'browser');assert.equal(fallback.areas.length,5);
+const cached=await loadLiveSolar(fallbackFetch,{now:now+900});assert.equal(browserCalls,1);assert.equal(cached.fetchedAt,now,'Recalculation does not pretend the weather was fetched again');
+const failedFetch=async url=>{if(String(url).startsWith('/api/'))return Response.json({status:'unavailable'});browserCalls++;throw Error('offline');};
+const retained=await loadLiveSolar(failedFetch,{now:now+1801});assert.equal(retained.refreshError,'source_unavailable');assert.equal(retained.fetchedAt,now);
+await loadLiveSolar(failedFetch,{now:now+1802});assert.equal(browserCalls,2,'Browser source failures have a cooldown');
+console.log('Solar browser fallback: public fixed-source CORS request, no credentials, cache timestamp, retained values and failure cooldown passed.');

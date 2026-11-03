@@ -158,7 +158,7 @@ export async function liveEndpoint(kind,env,request,ctx,baseline,initial={}){
  const ttls={solar:1800,system:300,prices:900,flows:900,frequency:60,outages:300,operators:60};if(!ttls[kind])return Response.json({error:'unknown_live_part'},{status:404});
  const area=new URL(request.url).searchParams.get('area')||'all';if(area!=='all'&&!Object.hasOwn(LIVE_ZONES,area))return Response.json({error:'unknown_area'},{status:400});
  const cacheId=kind+'|'+(['system','flows'].includes(kind)?area:'all'),now=Date.now()/1000,recentFailure=liveFailures.get(cacheId),headers={'Cache-Control':'no-store'};
- if(recentFailure&&now-recentFailure.at<60)return Response.json(recentFailure.body,{headers});
+ if(recentFailure&&now-recentFailure.at<(kind==='solar'?1800:60))return Response.json(recentFailure.body,{headers});
  const key=new Request(new URL('/internal-cache/live-v3/'+cacheId,request.url)),cache=globalThis.caches?.default;
  let old=liveMemory.get(cacheId)||(area==='all'?initial[kind]:null);if(cache){try{const r=await cache.match(key);if(r){const cached=await r.json();if(!old||cached.fetchedAt>old.fetchedAt)old=cached}}catch{}}
  if(old&&now-old.fetchedAt<ttls[kind]&&(kind!=='prices'||old.windowEnd>=Math.floor(now/86400)*86400+2*86400))return Response.json({...old,checkedAt:now},{headers});

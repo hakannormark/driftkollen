@@ -1,5 +1,5 @@
 const AREAS=['10Y1001A1001A44P','10Y1001A1001A45N','10Y1001A1001A46L','10Y1001A1001A47J'];
-const HEADERS={'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'",'Permissions-Policy':'camera=(), microphone=(), geolocation=()'};
+const HEADERS={'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://api.open-meteo.com; object-src 'none'; frame-ancestors 'self'; base-uri 'none'",'Permissions-Policy':'camera=(), microphone=(), geolocation=()'};
 let dataBytes;
 async function proxy(kind,request,ctx){
  const url=new URL(kind==='latest'?'https://ummapi.nordpoolgroup.com/messages':'https://api.opendata.esett.com/EXP16/Aggregate');
