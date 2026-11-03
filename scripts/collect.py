@@ -9,6 +9,9 @@ import concurrent.futures
 import copy
 import datetime as dt
 import gzip
+import http.client
+import threading
+import traceback
 import hashlib
 import json
 import os
@@ -42,7 +45,7 @@ def http(url,*,data=None,method=None,headers=None,limit=25000000):
         except urllib.error.HTTPError as e:
             if e.code in (429,500,502,503,504) and attempt<2:time.sleep(2**(attempt+1));continue
             raise SafeError('http_'+str(e.code)) from None
-        except (urllib.error.URLError,TimeoutError):
+        except (urllib.error.URLError,TimeoutError,http.client.HTTPException,OSError):
             if attempt==2:raise SafeError('network_unavailable') from None
             time.sleep(2**attempt)
     raise SafeError('request_failed')
@@ -143,16 +146,23 @@ def collect_production(backend,snapshot,*,audit=False):
             (root/'data/snapshot.json').write_bytes(encoded(result))
             old_root,old_cache=entsoe.ROOT,entsoe.CACHE;entsoe.ROOT,entsoe.CACHE=root,cache
             try:
-                for day in days:
+                request_lock=threading.Lock();next_request=[0.0]
+                def fetch_day(day):
+                    with request_lock:
+                        wait=max(0.0,next_request[0]-time.monotonic());next_request[0]=max(time.monotonic(),next_request[0])+.25
+                    time.sleep(wait)
                     a=dt.datetime.combine(day,dt.time(),UTC);b=a+dt.timedelta(days=1)
                     args={'documentType':'A73','processType':'A16','in_Domain':'10YSE-1--------K','periodStart':a.strftime('%Y%m%d%H%M'),'periodEnd':b.strftime('%Y%m%d%H%M'),'securityToken':token}
                     payload=upstream('https://web-api.tp.entsoe.eu/api',args,token=token);parsed=entsoe.normalize(payload,a.timestamp(),b.timestamp())
                     if parsed['status'] not in ('data','no_data'):raise SafeError('entsoe_rejected')
-                    semantic=fingerprint(parsed)
-                    if backend.source_hashes.get(str(day))!=semantic:backend.archive(payload,suffix='xml.gz')
-                    backend.source_hashes[str(day)]=semantic
-                    (cache/(str(day)+'.json')).write_bytes(encoded(parsed))
-                    time.sleep(.25)
+                    return day,payload,parsed
+                with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                    futures=[pool.submit(fetch_day,day) for day in days]
+                    for i,future in enumerate(concurrent.futures.as_completed(futures),1):
+                        day,payload,parsed=future.result();semantic=fingerprint(parsed)
+                        if backend.source_hashes.get(str(day))!=semantic:backend.archive(payload,suffix='xml.gz')
+                        backend.source_hashes[str(day)]=semantic;(cache/(str(day)+'.json')).write_bytes(encoded(parsed))
+                        if i%10==0 or i==len(days):print('A73 UTC days checked:',i,'/',len(days),flush=True)
                 entsoe.build_dataset(days)
                 recent=json.loads((root/'data/unit-production.json').read_bytes())
                 result['unitProduction']=merge_units(result['unitProduction'],recent,begin+dt.timedelta(days=1),end)
@@ -160,7 +170,8 @@ def collect_production(backend,snapshot,*,audit=False):
     return result
 
 def publish(backend,snapshot,previous,manifest,changed,kind):
-    validate(snapshot,previous);update_meta(snapshot)
+    print('Validating merged history',flush=True);validate(snapshot,previous);update_meta(snapshot)
+    print('Archiving immutable parts',flush=True)
     parts_key=backend.archive_parts(snapshot)
     snapshot_key=backend.archive(snapshot,'snapshots');ident=fingerprint({'snapshotKey':snapshot_key})
     # Raw responses remain archived even when validation prevents publication.
@@ -172,7 +183,7 @@ def publish(backend,snapshot,previous,manifest,changed,kind):
         'sourceHashes':dict(sorted(backend.source_hashes.items())[-200:]),
         'sourceCommit':os.environ.get('GITHUB_SHA') or subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
         'counts':{'threads':len(snapshot['threads']),'versions':snapshot['meta']['versionCount'],'productionDays':len(snapshot['production']),'plants':len(snapshot['unitProduction']['units'])}}
-    backend.post('/v1/commit',release)
+    print('Committing validated release and checking readback',flush=True);backend.post('/v1/commit',release)
     # Read back the exact committed object before declaring success.
     for attempt in range(18):
         try:
@@ -233,6 +244,7 @@ def main():
             backend.post('/v1/checks',{'runId':runid,'checks':[{'source':s,'checkedAt':iso_now(),'status':'failed','error':safe if safe.replace('_','').isalpha() else 'collection_failed'} for s in sources]})
             backend.post('/v1/run',{**run,'status':'failed','finishedAt':iso_now(),'summary':{'error':safe}})
         except Exception:pass
-        print('Collection failed: '+safe,file=sys.stderr);raise SystemExit(1) from None
+        print('Collection failed: '+safe+' ['+type(e).__name__+']',file=sys.stderr)
+        print('Safe diagnostic frames:',json.dumps([{'file':Path(f.filename).name,'function':f.name,'line':f.lineno} for f in traceback.extract_tb(e.__traceback__)]),file=sys.stderr);raise SystemExit(1) from None
 
 if __name__=='__main__':main()
