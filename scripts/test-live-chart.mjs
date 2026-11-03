@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {loadChanges,liveSystemSelection,renderLiveDashboard} from '../web/live-dashboard.mjs';
+const now=Date.parse('2026-11-03T14:45Z')/1000;
+const rows=[2705,800,804].map((load,i)=>({start:now-(3-i)*900,end:now-(2-i)*900,values:[700],total:700,load}));
+const changes=loadChanges(rows);assert.equal(changes.length,1);assert.equal(changes[0].previous,2705);assert.equal(changes[0].value,800);assert(Math.abs(changes[0].percent+70.4251386)<.0001);
+assert.equal(rows[1].load,800,'A warning never corrects or deletes the raw source value');
+assert.equal(loadChanges(rows.map((r,i)=>({...r,load:2000+i*10}))).length,0);
+assert.equal(loadChanges([{...rows[0],load:null},rows[1]]).length,0,'Gaps do not imply a jump');
+assert.equal(loadChanges([rows[0],{...rows[1],start:rows[1].start+900}]).length,0,'Only adjacent periods are compared');
+assert.equal(loadChanges([{...rows[0],load:1000},{...rows[1],load:0}])[0].value,0,'A reported zero remains visible');
+const system={area:'SE4',fetchedAt:now,rows,fuels:[{code:'B12',name:'Vattenkraft'}]};
+let selected=liveSystemSelection(system,{now,hours:24,selectedTime:rows[0].start});assert.equal(selected.row,rows[0]);assert(selected.pinned);assert.equal(selected.common.length,3);
+const html=renderLiveDashboard({system},{reactors:[]},[],{mapArea:'SE4',now,selectedTime:rows[0].start});
+for(const row of rows)assert(html.includes(`data-live-interval="${row.start}"`));assert(html.includes('Kraftig förändring i rapporterad förbrukning'));assert(html.includes('stroke-dasharray="5 4"'));assert(html.includes('2705')===false||html.includes('2 705'));assert(!html.includes('NaN'));assert(!html.includes('undefined'));
+const gapRows=[rows[0],{...rows[1],total:null},rows[2]];
+const gapHtml=renderLiveDashboard({system:{...system,rows:gapRows}},{reactors:[]},[],{mapArea:'SE4',now});assert(!gapHtml.includes(`data-live-interval="${rows[1].start}"`),'Chart can only select the same complete observations as the slider');
+console.log('System chart: source values retained, clear anomaly flags, gap handling, clickable intervals and matching slider selection passed.');

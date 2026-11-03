@@ -141,3 +141,9 @@ Prisförfrågningar använder dagligt kontrakt A01. DE/LU avgränsas dessutom ti
 När ett område väljs visas publicerade dagen före-priser för innevarande och nästa svenska kalenderdygn. Diagrammen delar prisskala och har en markering för aktuell tid. Luckor förblir luckor; noll och negativa priser bevaras. Dygnsmedel är tidsvägda över täckta intervall och ofullständiga dygn märks. Sommartidsdygn får 23 respektive 25 timmar. Exakta intervallpriser kan fällas ut under varje diagram. API-hämtningen omfattar även morgondagens hela dygn; saknade morgondagspriser beskrivs som saknade i det hämtade underlaget. `test-live-prices.mjs` kontrollerar områdesurval, framtida publicerade priser, datagap, negativa/nollvärden, DST och visningen i liveläget.
 
 Flödespilar och MW-etiketter ritas sist i kartans SVG, ovanpå prisskyltarna. Skyltarna är mindre; överlagret fångar inte mus-/tangentbordsval av områden.
+
+### Förbrukningskurvans kvalitetsmarkering och klickbar tidsaxel
+
+Livelägets tidsdiagram och reglage väljer samma gemensamt täckta produktions-/förbrukningsintervall. Klick eller Enter/mellanslag i en grafkolumn flyttar tidsmarkeringen och uppdaterar värdena och reglaget. Luckor går inte att välja som kompletta observationer.
+
+Förbrukningen kommer från ENTSO-E A65/A16 och återges oförändrad. Kraftiga förändringar mellan intilliggande perioder markeras med en varningsruta och orange streckad linje: minst 40 % och 250 MW. Regeln är en öppen granskningsmarkering, inte bevis på ett källfel, partiell rapportering eller verkligt bortkopplad last. Inga värden döljs eller korrigeras av regeln. Vid kontroll 2026-11-03 innehöll källan själv SE4-fallet 2 705 → 800 MW kl. 15.00 svensk tid; orsaken kunde inte oberoende verifieras. Samtidigt ändrades andra områdens värden kraftigt, medan rikssumman steg.
