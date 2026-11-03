@@ -31,6 +31,8 @@ PRIS-reaktordata är hämtad från det publika API:t som används av IAEA:s egen
 
 Elproduktion respekterar anläggningsvalet: eSetts rikssiffror visas för Alla anläggningar. Vid specifikt val används ENTSO-E:s uppmätta A73-serie, med månadsdiagram, dygnstäckning och CSV för just den anläggningen. PRIS-tabellen begränsas till vald reaktor. Saknas produktionsdata för perioden visas det uttryckligen; då kan CSV fortfarande exportera reaktorns tydligt märkta PRIS-livstidsmått. Saknas även PRIS-data är exporten avstängd.
 
+I riksvyn är kraftslagen i ”Kraftslagen i samma period” knappar som öppnar en tabell under jämförelsen. Tabellen visar ENTSO-E:s produktion per anläggning, medelproduktion, kompletta dygn och datatäckning för samma valda period. Den sorteras efter energi i de täckta dygnen. En ny klickning eller Stäng fäller ihop tabellen; anläggningsnamnen öppnar respektive detaljvy. Kraftslag utan importerade anläggningsserier visar ett uttryckligt tomläge. PRIS-tabellen visas i reaktorns detaljvy i stället för att alltid ligga under riksvyn. `node scripts/test-production-breakdown.mjs` kontrollerar kraftslag, periodval, sortering och att jämförelsens värden stämmer med detaljvyn.
+
 ### Uppmätt produktion per anläggning, ENTSO-E
 
 ```sh

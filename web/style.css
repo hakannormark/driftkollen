@@ -13,4 +13,15 @@
 
 .filters[hidden],.context-line[hidden]{display:none!important}
 
+/* Fuel totals expand into production by plant for the selected period. */
+.production-fuel-link,.production-plant-link{border:0;background:none;color:#32664e;font:inherit;font-weight:600;text-align:left;cursor:pointer;padding:5px 0;text-decoration:underline;text-decoration-color:#a8bda0;text-underline-offset:4px}
+.production-fuel-link span,.production-plant-link span{margin-left:7px;text-decoration:none;display:inline-block}
+.production-fuel-link:hover,.production-plant-link:hover{color:#183e32;text-decoration-color:currentColor}
+.production-fuel-link:focus-visible,.production-plant-link:focus-visible{outline:2px solid #608b73;outline-offset:4px;border-radius:2px}
+.production-fuel-active{background:#eef3e6}.production-fuel-active .production-fuel-link{color:#183e32}
+.production-breakdown{scroll-margin-top:20px}.production-breakdown .panel-head{align-items:flex-start;gap:14px}
+.production-breakdown td{vertical-align:top}.production-breakdown td:not(:first-child){white-space:nowrap}
+.production-breakdown .production-plant-link{font-size:12px}.production-breakdown h2:focus{outline:none}
+@media(max-width:620px){.production-breakdown .panel-head{gap:10px}.production-breakdown .production-plant-link{font-size:11px}}
+
 .year-mode main{padding-top:25px}.year-mode .intro{margin-bottom:0}.year-mode .intro .eyebrow,.year-mode .intro-stamp{display:none}.year-mode .intro h1{font-size:32px;line-height:1.2;margin:0 0 9px;letter-spacing:-1px}.year-mode .intro p{margin:0 0 18px;max-width:800px;font-size:11px}

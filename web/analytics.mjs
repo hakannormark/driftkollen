@@ -71,6 +71,18 @@ export function measuredPlantRows(unit,f){
   return {date,stamp:s,mwh,hours,generators,complete:generators>=unit.expectedGenerators&&Math.abs(hours-dayHours(date))<.0001};
  });
 }
+// Compare the same complete-day observations used in each plant's detail view.
+// A missing series is null energy, while measured zero production remains zero.
+export function productionByFuel(data,events,f,fuel){
+ const periodHours=Math.max(0,(Math.min(f.to,f.now??Infinity)-f.from)/3600);
+ return (data.unitProduction?.units||[]).filter(u=>fuelKey(u.fuel)===fuel).map(unit=>{
+  const name=events.find(e=>e.unit===unit.id)?.name||displayName(unit.name);
+  const rows=measuredPlantRows(unit,f).filter(r=>r.complete),hours=rows.reduce((a,r)=>a+r.hours,0);
+  const mwh=rows.length?rows.reduce((a,r)=>a+r.mwh,0):null;
+  return {id:unit.id,name,mwh,hours,days:rows.length,meanMW:hours?mwh/hours:null,periodHours,
+   first:rows[0]?.date,last:rows.at(-1)?.date,generators:unit.expectedGenerators};
+ }).sort((a,b)=>(b.mwh??-Infinity)-(a.mwh??-Infinity)||a.name.localeCompare(b.name,'sv'));
+}
 // eSett's aggregate rows have no plant identifier. Plant rows come only from A73.
 export function productionSelection(data,events,f){
  const selected=f.unit?events.find(e=>e.unit===f.unit):null;
