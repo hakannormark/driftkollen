@@ -29,6 +29,8 @@ PRIS-reaktordata är hämtad från det publika API:t som används av IAEA:s egen
 
 `data/snapshot.json` innehåller det normaliserade underlaget. `data/audit.json` redovisar täckning och kvalitetsmått. Dagens ofullständiga eSett-dygn tas bort. Nollor fyller inte dataluckor. Exakta generator/produktionsanläggningskopplingar i källan används för att rätta migrerade generator-ID:n; anläggningar slås inte ihop med osäker namnmatchning.
 
+Elproduktion respekterar anläggningsvalet: eSetts rikssiffror visas bara för Alla anläggningar. Vid specifikt val visas att månadsproduktion per anläggning saknas, och PRIS-tabellen begränsas till vald reaktor. Dess CSV-export innehåller enbart reaktorns officiella livstidsmått. Saknas även PRIS-data är exporten avstängd. `node scripts/test-production.mjs` verifierar dessa avgränsningar och återgång till riksdata.
+
 ## Definitioner och begränsningar
 
 - UMM-kedjor är rapporterade händelser och kan inte utan vidare likställas med diskreta fysiska stopp. En kedja med flera anläggningar får en rad per anläggning.

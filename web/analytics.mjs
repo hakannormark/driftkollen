@@ -63,6 +63,18 @@ export function lossSegments(events,from,to){
 }
 export function bins(segments,from,to,n=12){const w=(to-from)/n,out=Array(n).fill(0);for(const [a,b,mw]of segments){let i=Math.max(0,Math.floor((a-from)/w));while(i<n&&from+i*w<b){let hours=Math.max(0,Math.min(b,from+(i+1)*w)-Math.max(a,from+i*w))/3600;out[i]+=hours*mw/1000;i++}}return out}
 export function productionIn(data,from,to){return data.production.filter(r=>Date.parse(r.utc)/1000>=from&&Date.parse(r.utc)/1000<to)}
+// eSett's aggregate rows have no plant identifier. Never use them for a plant selection.
+export function productionSelection(data,events,f){
+ const selected=f.unit?events.find(e=>e.unit===f.unit):null;
+ const name=selected?.name||'Vald anläggning',key=s=>displayName(s).toLowerCase().replace(/[^a-z0-9]/g,'');
+ const reactors=data.reactors.filter(r=>r.lifetimeFactor&&(f.unit?selected?.fuel==='nuclear'&&key(r.unitName)===key(name):f.fuel==='all'||f.fuel==='nuclear'));
+ return {name,plant:!!f.unit,rows:f.unit?[]:productionIn(data,f.from,f.to),reactors};
+}
+export function productionExport(data,events,f){
+ const selection=productionSelection(data,events,f);
+ if(selection.plant)return {kind:'pris',rows:[['Reaktor','Rapportår','Period','Kapacitetsfaktor %','Energitillgänglighet %','El levererad TWh','Källa'],...selection.reactors.map(r=>[displayName(r.unitName),r.lifetimeFactor.reportYear,'Livstid',r.lifetimeFactor.loadFactor,r.lifetimeFactor.availabilityFactor,r.lifetimeFactor.lifetimeGeneration,`https://pris-stats.iaea.org/reactor/${r.id}`])]};
+ return {kind:'produktion',rows:[['Datum CET/CEST','Dygnets timmar','Kärnkraft MWh','Vattenkraft MWh','Vind inkl havsbaserad MWh','Solkraft MWh','Värmekraft MWh','Övrig MWh','Energilager MWh','Total MWh','Källa','Område'],...selection.rows.map(p=>[p.date,dayHours(p.date),p.nuclear,p.hydro,p.wind+p.windOffshore,p.solar,p.thermal,p.other,p.energyStorage,p.total,'eSett EXP16 Aggregate','Hela Sverige'])]};
+}
 export function dayHours(date){const start=new Date(date+'T12:00:00Z');const y=start.getUTCFullYear(),m=start.getUTCMonth(); // EU DST: last Sunday in March/October.
  const lastSunday=month=>{const d=new Date(Date.UTC(y,month+1,0));return d.getUTCDate()-d.getUTCDay()};
  if(m===2&&start.getUTCDate()===lastSunday(2))return 23;if(m===9&&start.getUTCDate()===lastSunday(9))return 25;return 24;
