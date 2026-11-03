@@ -68,8 +68,10 @@ export function swedishSourceStamp(local){
  const utc=Date.parse(local+'Z')/1000,format=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}),matches=[utc-3600,utc-7200].filter(t=>format.format(new Date(t*1000)).replace(' ','T')===local.slice(0,19));return matches.length===1?matches[0]:null;
 }
 export function parseOkgProduction(d){if(!Number.isFinite(d.value)||d.value<0||d.value>2000||typeof d.valueDate!=='string')throw Error('operator_value_invalid');return {reactor:'OSKARSHAMN-3',mw:d.value,time:swedishSourceStamp(d.valueDate),source:'OKG',url:'https://okg.se/var-verksamhet/kontrollrummet/'};}
+// Workers rejects redirect:'error' before sending a request. Manual mode keeps
+// credentials on the fixed original host; every 3xx is rejected below.
 async function liveRead(url,format='json',timeoutMs=25000){
- const r=await fetch(url,{headers:{Accept:format==='xml'?'application/xml':'application/json'},redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
+ const r=await fetch(url,{headers:{Accept:format==='xml'?'application/xml':'application/json'},redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});
  if(!r.ok)throw Error(r.status===401||r.status===403?'source_access_denied':r.status===429?'source_rate_limit':'source_unavailable');
  const body=await r.text();if(body.length>2000000)throw Error('response_too_large');return format==='xml'?body:JSON.parse(body);
 }
