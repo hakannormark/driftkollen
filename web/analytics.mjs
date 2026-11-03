@@ -28,7 +28,18 @@ export function compare(e,{baseline='first',tolerance=1,now=Date.now()/1000}={})
 }
 export function summarize(events,opts={}){
  const active=events.filter(e=>!e.cancelled),comp=active.map(e=>compare(e,opts)),eligible=comp.filter(c=>c.eligible),changes=comp.flatMap(c=>c.changes);
- return {durationHeld:eligible.filter(c=>c.durationHeld).length,durationExtended:eligible.filter(c=>c.durationExtended).length,durationEarlier:eligible.filter(c=>c.durationEarlier).length,count:active.length,cancelled:events.length-active.length,eligible:eligible.length,onTime:eligible.filter(c=>c.onTime).length,extended:eligible.filter(c=>c.extended).length,earlier:eligible.filter(c=>c.earlier).length,late:changes.filter(c=>c.lead<24).length,after:changes.filter(c=>c.lead<0).length,changes:changes.length,incomplete:events.filter(e=>!e.complete).length,medianExtension:median(eligible.filter(c=>c.extended).map(c=>c.delta))};
+ const extensions=eligible.filter(c=>c.extended).map(c=>c.delta),tolerance=opts.tolerance??1,now=opts.now??Date.now()/1000;
+ const excluded={ongoing:0,future:0,incomplete:0,noBaseline:0};
+ // Mutually exclusive reasons; ongoing/future outcomes are not yet available.
+ comp.forEach((c,i)=>{if(c.eligible)return;const e=active[i];if(e.start>=now)excluded.future++;else if(e.end>now)excluded.ongoing++;else if(!e.complete)excluded.incomplete++;else excluded.noBaseline++});
+ const shiftDistribution=[
+  {kind:'earlier',count:eligible.filter(c=>c.earlier).length},
+  {kind:'held',count:eligible.filter(c=>c.onTime).length},
+  ...[[tolerance,24],[Math.max(tolerance,24),168],[Math.max(tolerance,168),720],[Math.max(tolerance,720),Infinity]].filter(([from,to])=>to>from).map(([from,to])=>({kind:'later',from,to,count:extensions.filter(h=>h>from&&h<=to).length}))
+ ];
+ return {durationHeld:eligible.filter(c=>c.durationHeld).length,durationExtended:eligible.filter(c=>c.durationExtended).length,durationEarlier:eligible.filter(c=>c.durationEarlier).length,count:active.length,cancelled:events.length-active.length,eligible:eligible.length,onTime:eligible.filter(c=>c.onTime).length,extended:extensions.length,earlier:eligible.filter(c=>c.earlier).length,late:changes.filter(c=>c.lead<24).length,after:changes.filter(c=>c.lead<0).length,changes:changes.length,incomplete:events.filter(e=>!e.complete).length,
+  medianExtension:median(extensions),meanExtension:extensions.length?extensions.reduce((a,b)=>a+b,0)/extensions.length:null,maxExtension:extensions.length?Math.max(...extensions):null,
+  overWeek:extensions.filter(h=>h>168).length,overMonth:extensions.filter(h=>h>720).length,shiftDistribution,excluded};
 }
 export function median(xs){if(!xs.length)return null;let a=[...xs].sort((a,b)=>a-b),m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2}
 // Preserve every reported plan. Duration extensions and calendar shifts are
