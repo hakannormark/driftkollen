@@ -155,7 +155,7 @@ def collect_production(backend,snapshot,*,audit=False):
                     time.sleep(.25)
                 entsoe.build_dataset(days)
                 recent=json.loads((root/'data/unit-production.json').read_bytes())
-                result['unitProduction']=merge_units(result['unitProduction'],recent,begin+dt.timedelta(days=1),end-dt.timedelta(days=1))
+                result['unitProduction']=merge_units(result['unitProduction'],recent,begin+dt.timedelta(days=1),end)
             finally:entsoe.ROOT,entsoe.CACHE=old_root,old_cache
     return result
 
