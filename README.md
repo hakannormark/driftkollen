@@ -29,7 +29,27 @@ PRIS-reaktordata är hämtad från det publika API:t som används av IAEA:s egen
 
 `data/snapshot.json` innehåller det normaliserade underlaget. `data/audit.json` redovisar täckning och kvalitetsmått. Dagens ofullständiga eSett-dygn tas bort. Nollor fyller inte dataluckor. Exakta generator/produktionsanläggningskopplingar i källan används för att rätta migrerade generator-ID:n; anläggningar slås inte ihop med osäker namnmatchning.
 
-Elproduktion respekterar anläggningsvalet: eSetts rikssiffror visas bara för Alla anläggningar. Vid specifikt val visas att månadsproduktion per anläggning saknas, och PRIS-tabellen begränsas till vald reaktor. Dess CSV-export innehåller enbart reaktorns officiella livstidsmått. Saknas även PRIS-data är exporten avstängd. `node scripts/test-production.mjs` verifierar dessa avgränsningar och återgång till riksdata.
+Elproduktion respekterar anläggningsvalet: eSetts rikssiffror visas för Alla anläggningar. Vid specifikt val används ENTSO-E:s uppmätta A73-serie, med månadsdiagram, dygnstäckning och CSV för just den anläggningen. PRIS-tabellen begränsas till vald reaktor. Saknas produktionsdata för perioden visas det uttryckligen; då kan CSV fortfarande exportera reaktorns tydligt märkta PRIS-livstidsmått. Saknas även PRIS-data är exporten avstängd.
+
+### Uppmätt produktion per anläggning, ENTSO-E
+
+```sh
+python3 scripts/import_entsoe.py
+python3 -m unittest discover -s scripts -p test_entsoe.py
+node scripts/test-production.mjs
+node scripts/test-unit-production.mjs
+bash scripts/build.sh
+```
+
+Importören läser `ENTSOE_TOKEN` från processens miljö, eller tokenfilen `../.secrets/entsoe-token.txt` utanför repot. Hemligheten ska aldrig skickas som kommandoradsargument. Den ingår inte i webbplatsen eller dess publicerade snapshot. Valfritt installerat Python-paket `requests` återanvänder anslutningar; annars används standardbiblioteket.
+
+Källan är ENTSO-E REST API, `documentType=A73`, `processType=A16`, svensk kontrollområdeskod `10YSE-1--------K`. De fyra elområdeskoderna gav inga träffar för denna serie vid verifieringen. Ett anrop får omfatta högst ett UTC-dygn; importören begränsar sin egen takt till 300 anrop/minut, under källans 400/minut. Standardperioden är 2015-01-01 till sex dagar före dagens datum. Status och datagap redovisas i `data/unit-production.json`.
+
+Återupptagbar cache finns i ignorerade `.cache/entsoe/`. `--start YYYY-MM-DD --end YYYY-MM-DD` avgränsar importen, `--build-only` bygger från befintlig cache. `--refresh-from YYYY-MM-DD` hämtar om importerade dygn från ett valt datum för att ta med källrättningar. En vanlig återkörning kompletterar nya dygn och återanvänder gamla svar.
+
+A01-punkter gäller bara sitt rapporterade intervall. A03-punkter gäller fram till nästa punkt eller periodens slut; tomma punkter avbryter föregående värde och förblir datagap. MW integreras till MWh, intervallet klipps till det efterfrågade UTC-dygnet och delas sedan vid svenska kalendergränser. Överlapp med samma värde förenas; motstridiga värden avvisas. Produktionsriktning skiljs från konsumtion.
+
+Generatorer kopplas med exakta EIC-relationer från UMM och A73, aldrig med namnlikhet. Alla hämtade generatorer för anläggningen måste ha ett helt svenskt dygn för att dygnets energi ska ingå i diagram och CSV. Små enheter kan saknas helt i källan, särskilt inom andra kraftslag än kärnkraft. Importören förutsätter därför inte att en vattenkraftanläggnings samtliga generatorer rapporteras. Ett uppmätt nollvärde är en observation; ett saknat värde är inte noll. ENTSO-E-underlaget är en daterad import och uppdateras inte av webbplatsens besöksknapp.
 
 ## Definitioner och begränsningar
 
@@ -38,7 +58,7 @@ Elproduktion respekterar anläggningsvalet: eSetts rikssiffror visas bara för A
 - Flyttad sluttid, flyttad start och förändrad rapporterad varaktighet beräknas separat. En förskjutning av hela stoppet i kalendern räknas inte automatiskt som längre varaktighet.
 - Sluttid i UMM är rapporterad. Den verifierar inte faktisk återstart/full effekt. Reaktorspecifika mätserier behövs för det.
 - Otillgänglig energi är en integral av rapporterade MW över tid, inte mätt produktionsbortfall. Överlapp förenas per generator och begränsas av aktivt rapporterad anläggningseffekt.
-- eSett visar uppmätt produktion nationellt per kraftslag. Anläggningsfiltret tillämpas inte som om det fanns reaktorspecifika produktionsmätningar.
+- eSett visar uppmätt produktion nationellt per kraftslag; anläggningsvyn använder separat ENTSO-E-underlag. En ofullständigt täckt månads stapel är summan av täckta dygn, inte en uppskattad hel månads produktion.
 - PRIS ger officiell kapacitetsfaktor över reaktorernas livstid t.o.m. 2025. Fast referenseffekt i produktionsvyn är en tydligt märkt referensberäkning, inte en historiskt effektjusterad kapacitetsfaktor.
 - Äldre migreringar, rapporteringströsklar och versionsluckor gör att databasen inte kan garantera alla faktiska svenska störningar.
 - Ingen schemalagd insamling pågår när sidan är stängd. Uppdatera-knappen hämtar ett begränsat senastefönster och varnar om det kan finnas fler versioner än svaret. Besöksuppdateringar ligger i sidans minne. Grundsnapshoten ändras vid ny import/utgåva.

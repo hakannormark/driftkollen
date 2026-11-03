@@ -1,4 +1,4 @@
-export const FUELS={14:['Kärnkraft','nuclear'],12:['Vattenkraft','hydro'],11:['Vattenkraft','hydro'],10:['Vattenkraft','hydro'],19:['Vindkraft','wind'],18:['Vindkraft','wind'],15:['Solkraft','solar']};
+export const FUELS={14:['Kärnkraft','nuclear'],12:['Vattenkraft','hydro'],11:['Vattenkraft','hydro'],10:['Vattenkraft','hydro'],19:['Vindkraft','wind'],18:['Vindkraft','wind'],15:['Solkraft','solar'],16:['Solkraft','solar']};
 export const fuelKey=n=>FUELS[n]?.[1]||'thermal';
 export const fuelName=k=>({nuclear:'Kärnkraft',hydro:'Vattenkraft',wind:'Vindkraft',solar:'Solkraft',thermal:'Övrig produktion',all:'Alla kraftslag'}[k]||k);
 export function displayName(s){return s.replace(/Block\s*/gi,'').replace(/\s+/g,' ').replace(/^FORSMARK-/,'Forsmark ').replace(/^OSKARSHAMN-/,'Oskarshamn ').replace(/^RINGHALS-/,'Ringhals ')}
@@ -63,15 +63,26 @@ export function lossSegments(events,from,to){
 }
 export function bins(segments,from,to,n=12){const w=(to-from)/n,out=Array(n).fill(0);for(const [a,b,mw]of segments){let i=Math.max(0,Math.floor((a-from)/w));while(i<n&&from+i*w<b){let hours=Math.max(0,Math.min(b,from+(i+1)*w)-Math.max(a,from+i*w))/3600;out[i]+=hours*mw/1000;i++}}return out}
 export function productionIn(data,from,to){return data.production.filter(r=>Date.parse(r.utc)/1000>=from&&Date.parse(r.utc)/1000<to)}
-// eSett's aggregate rows have no plant identifier. Never use them for a plant selection.
+const calendarDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'});
+export function measuredPlantRows(unit,f){
+ if(!unit)return [];
+ return unit.days.filter(([s])=>s>=f.from&&s<Math.min(f.to,f.now??Infinity)).map(([s,mwh,hours,generators])=>{
+  const date=calendarDate.format(new Date(s*1000));
+  return {date,stamp:s,mwh,hours,generators,complete:generators>=unit.expectedGenerators&&Math.abs(hours-dayHours(date))<.0001};
+ });
+}
+// eSett's aggregate rows have no plant identifier. Plant rows come only from A73.
 export function productionSelection(data,events,f){
  const selected=f.unit?events.find(e=>e.unit===f.unit):null;
- const name=selected?.name||'Vald anläggning',key=s=>displayName(s).toLowerCase().replace(/[^a-z0-9]/g,'');
- const reactors=data.reactors.filter(r=>r.lifetimeFactor&&(f.unit?selected?.fuel==='nuclear'&&key(r.unitName)===key(name):f.fuel==='all'||f.fuel==='nuclear'));
- return {name,plant:!!f.unit,rows:f.unit?[]:productionIn(data,f.from,f.to),reactors};
+ const measured=f.unit?data.unitProduction?.units.find(u=>u.id===f.unit):null;
+ const name=selected?.name||displayName(measured?.name||'Vald anläggning'),fuel=selected?.fuel||(measured?fuelKey(measured.fuel):null),key=s=>displayName(s).toLowerCase().replace(/[^a-z0-9]/g,'');
+ const reactors=data.reactors.filter(r=>r.lifetimeFactor&&(f.unit?fuel==='nuclear'&&key(r.unitName)===key(name):f.fuel==='all'||f.fuel==='nuclear'));
+ const observed=measuredPlantRows(measured,f),rows=f.unit?observed.filter(r=>r.complete):productionIn(data,f.from,f.to);
+ return {name,fuel,plant:!!f.unit,rows,reactors,measured,observed};
 }
 export function productionExport(data,events,f){
  const selection=productionSelection(data,events,f);
+ if(selection.plant&&selection.rows.length)return {kind:'entsoe',rows:[['Datum CET/CEST','Anläggning','Uppmätt nettoproduktion MWh','Täckta timmar','Redovisade generatorer','Omfattning','Källa','Hämtad'],...selection.rows.map(p=>[p.date,selection.name,p.mwh,p.hours,p.generators,'Samtliga generatorer som ingår i den hämtade A73-serien. Små enheter kan saknas.','ENTSO-E A73 16.1.A',data.unitProduction.meta.generatedAt])]};
  if(selection.plant)return {kind:'pris',rows:[['Reaktor','Rapportår','Period','Kapacitetsfaktor %','Energitillgänglighet %','El levererad TWh','Källa'],...selection.reactors.map(r=>[displayName(r.unitName),r.lifetimeFactor.reportYear,'Livstid',r.lifetimeFactor.loadFactor,r.lifetimeFactor.availabilityFactor,r.lifetimeFactor.lifetimeGeneration,`https://pris-stats.iaea.org/reactor/${r.id}`])]};
  return {kind:'produktion',rows:[['Datum CET/CEST','Dygnets timmar','Kärnkraft MWh','Vattenkraft MWh','Vind inkl havsbaserad MWh','Solkraft MWh','Värmekraft MWh','Övrig MWh','Energilager MWh','Total MWh','Källa','Område'],...selection.rows.map(p=>[p.date,dayHours(p.date),p.nuclear,p.hydro,p.wind+p.windOffshore,p.solar,p.thermal,p.other,p.energyStorage,p.total,'eSett EXP16 Aggregate','Hela Sverige'])]};
 }
