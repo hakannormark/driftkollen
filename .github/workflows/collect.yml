@@ -1,0 +1,41 @@
+name: Collect electricity data
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: Collection to run
+        required: true
+        default: umm
+        type: choice
+        options: [umm, production, audit, live, verify-backup]
+# Schedules are enabled after the first cloud run has been verified.
+permissions:
+  contents: read
+concurrency:
+  group: driftkollen-collection
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DRIFT_DATA_URL: ${{ vars.DRIFT_DATA_URL }}
+      DRIFT_WRITE_TOKEN: ${{ secrets.DRIFT_WRITE_TOKEN }}
+      ENTSOE_TOKEN: ${{ secrets.ENTSOE_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Collect, archive, validate and publish
+        env:
+          COLLECTION_KIND: ${{ inputs.kind }}
+        run: |
+          if [ "$COLLECTION_KIND" = "live" ]; then
+            node scripts/collect-live.mjs
+          else
+            python3 scripts/collect.py "$COLLECTION_KIND"
+          fi

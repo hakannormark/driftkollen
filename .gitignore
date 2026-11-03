@@ -18,3 +18,5 @@ __pycache__/
 .secrets/
 *.pem
 *.key
+
+.wrangler/

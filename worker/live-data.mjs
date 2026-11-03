@@ -1,5 +1,6 @@
 import {LIVE_AREA_CONFIG,LIVE_CONNECTIONS} from '../web/live-zones.mjs';
 import {estimateSolar,solarWeatherUrl} from './solar-model.mjs';
+import {persistentLive} from './data-service.mjs';
 // Fixed upstream endpoints only. Credentials and raw upstream errors never leave this module.
 const LIVE_COUNTRY='10YSE-1--------K';
 const LIVE_ZONES=Object.fromEntries(Object.entries(LIVE_AREA_CONFIG).map(([area,c])=>[area,c.id]));
@@ -114,6 +115,7 @@ async function liveEntsoe(params,env,start,end,timeoutMs=25000){
 }
 export async function fetchLivePart(kind,env,{now=Date.now()/1000,baseline='2026-11-02T00:00:00Z',area='all'}={}){
  const fetchedAt=now,today=Math.floor(now/86400)*86400,from=Math.floor((now-24*3600)/900)*900,to=Math.floor(now/900)*900;
+ if(env?.DRIFT_READ_TOKEN){const stored=await persistentLive(kind,['system','flows'].includes(kind)?area:'all',env),ttl={system:300,flows:900,prices:900,solar:1800,operators:60}[kind];if(stored?.fetchedAt&&ttl&&now-stored.fetchedAt<ttl)return {...stored,persisted:true};}
  if(kind==='solar')return estimateSolar(await liveRead(solarWeatherUrl()),{now});
  if(kind==='system'){
   const domain=area==='all'?LIVE_COUNTRY:LIVE_ZONES[area];if(!domain)throw Error('unknown_area');const days=[today-86400,today];const g=[],l=[],errors=[];

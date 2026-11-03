@@ -1,0 +1,30 @@
+import copy,datetime as dt,json,pathlib,unittest
+from collector import merge_umm,merge_esett,merge_units,validate,fingerprint,UTC
+
+class CollectorTests(unittest.TestCase):
+    def setUp(self):
+        self.snapshot={'meta':{},'threads':[],'production':[],'reactors':[{'id':'reactor'}]}
+        self.message={'messageId':'id','version':1,'publicationDate':'2026-11-03T10:00:00Z','publisherName':'Producer','eventStatus':1,'unavailabilityType':1,'productionUnits':[{'eic':'unit','name':'Plant','fuelType':14,'areaName':'SE3','installedCapacity':1000,'timePeriods':[{'eventStart':'2026-11-03T12:00:00Z','eventStop':'2026-11-04T12:00:00Z','availableCapacity':0,'unavailableCapacity':1000}]}]}
+    def test_versions_and_same_version_corrections(self):
+        s,changed,revs=merge_umm(self.snapshot,[self.message]);self.assertEqual(changed,{'id'});self.assertTrue(s['threads'][0]['complete'])
+        s2,changed,revs=merge_umm(s,[self.message]);self.assertEqual(changed,set());self.assertEqual(fingerprint(s),fingerprint(s2))
+        corrected={**self.message,'remarks':'Corrected within same version'};s3,changed,revs=merge_umm(s,[corrected]);self.assertTrue(revs[0]['correctedSameVersion']);self.assertNotEqual(fingerprint(s),fingerprint(s3))
+    def test_version_gap_is_preserved(self):
+        s,_,_=merge_umm(self.snapshot,[{**self.message,'version':3}]);self.assertFalse(s['threads'][0]['complete'])
+    def test_original_input_unchanged(self):
+        before=fingerprint(self.snapshot);merge_umm(self.snapshot,[self.message]);self.assertEqual(before,fingerprint(self.snapshot))
+    def test_esett_missing_not_zero(self):
+        with self.assertRaisesRegex(ValueError,'no_complete_days'):merge_esett(self.snapshot,[{'timestamp':'2026-11-01','total':100}],dt.date(2026,11,3))
+    def test_units_do_not_overwrite_unbracketed_days(self):
+        a=int(dt.datetime(2026,11,1,tzinfo=UTC).timestamp());old={'meta':{},'units':[{'id':'plant','name':'Plant','expectedGenerators':1,'generators':{'gen':'G'},'days':[[a,100,24,1]]}]}
+        new=copy.deepcopy(old);new['units'][0]['days'][0][1]=200
+        merged=merge_units(old,new,dt.date(2026,11,2),dt.date(2026,11,2));self.assertEqual(merged['units'][0]['days'][0][1],100)
+        merged=merge_units(old,new,dt.date(2026,11,1),dt.date(2026,11,1));self.assertEqual(merged['units'][0]['days'][0][1],200)
+        new['units'][0]['days'][0][2]=12
+        with self.assertRaisesRegex(ValueError,'coverage_regression'):merge_units(old,new,dt.date(2026,11,1),dt.date(2026,11,1))
+    def test_real_baseline_validation_preserves_known_legacy_anomalies(self):
+        root=pathlib.Path(__file__).resolve().parents[1];s=json.loads((root/'data/snapshot.json').read_text());s['unitProduction']=json.loads((root/'data/unit-production.json').read_text());validate(s,s)
+        changed=copy.deepcopy(s);changed['threads'].pop()
+        with self.assertRaisesRegex(ValueError,'history_regression'):validate(changed,s)
+
+if __name__=='__main__':unittest.main()

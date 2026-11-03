@@ -1,0 +1,88 @@
+// This API is machine-only. The existing private Site remains the user interface.
+const dataHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+const json=(body,status=200)=>Response.json(body,{status,headers:dataHeaders});
+const same=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length||b.length<32)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;};
+const keyOK=k=>typeof k==='string'&&/^(raw|snapshots|seed|live)\/[a-zA-Z0-9_./-]{1,190}$/.test(k)&&!k.includes('..');
+const hashOK=h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h);
+const stampOK=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))&&Date.parse(s)<=Date.now()+300000;
+const idOK=s=>typeof s==='string'&&/^[a-zA-Z0-9_.:-]{1,120}$/.test(s);
+async function body(request){const text=await request.text();if(text.length>100000)throw Error('invalid_request');return JSON.parse(text);}
+async function object(env,key){const d=await env.ARCHIVE.getWithMetadata(key,{type:'stream'});return d.value?{body:d.value,size:d.metadata?.bytes}:null;}
+async function active(env){const row=await env.DB.prepare("SELECT value FROM state WHERE key='active'").first();if(!row?.value)return null;return env.DB.prepare('SELECT * FROM releases WHERE id=?').bind(row.value).first();}
+export default {async fetch(request,env){
+ const auth=request.headers.get('Authorization')?.replace(/^Bearer /,''),write=same(auth,env.WRITE_TOKEN),read=write||same(auth,env.READ_TOKEN);
+ if(!read)return json({error:'unauthorized'},401);
+ const u=new URL(request.url),path=u.pathname,method=request.method;
+ if(!['GET','HEAD'].includes(method)&&!write)return json({error:'forbidden'},403);
+ try{
+  if(path==='/v1/status'&&method==='GET'){
+   const [release,sources,runs,usage]=await Promise.all([active(env),env.DB.prepare('SELECT * FROM source_status ORDER BY source').all(),env.DB.prepare('SELECT * FROM runs ORDER BY started_at DESC LIMIT 12').all(),env.DB.prepare('SELECT object_count AS count,bytes FROM storage_usage WHERE id=1').first()]);
+   return json({active:release?JSON.parse(release.manifest_json):null,sources:sources.results,runs:runs.results,archive:usage});
+  }
+  if(path==='/v1/manifest'&&method==='GET'){const release=await active(env);return release?json(JSON.parse(release.manifest_json)):json({error:'not_initialized'},404);}
+  if(path==='/v1/live'&&['GET','POST'].includes(method)){
+   const d=method==='POST'?await body(request):{part:u.searchParams.get('part')};
+   if(typeof d.part!=='string'||!/^(system:(all|SE[1-4])|(flows|prices|solar|operators):all)$/.test(d.part))return json({error:'invalid_live_part'},400);
+   if(method==='POST'){
+    if(!keyOK(d.key)||!d.key.startsWith('live/')||!Number.isFinite(d.fetchedAt)||d.fetchedAt>Date.now()/1000+300||!idOK(d.runId))return json({error:'invalid_live_update'},400);
+    const exists=await env.DB.prepare('SELECT key FROM objects WHERE key=?').bind(d.key).first();if(!exists)return json({error:'live_object_missing'},409);
+    await env.DB.prepare('INSERT INTO live_heads(part,object_key,fetched_at,run_id) VALUES (?,?,?,?) ON CONFLICT(part) DO UPDATE SET object_key=excluded.object_key,fetched_at=excluded.fetched_at,run_id=excluded.run_id WHERE excluded.fetched_at>live_heads.fetched_at').bind(d.part,d.key,d.fetchedAt,d.runId).run();return json({ok:true});
+   }
+   const head=await env.DB.prepare('SELECT * FROM live_heads WHERE part=?').bind(d.part).first();if(!head)return json({error:'not_found'},404);const blob=await object(env,head.object_key);if(!blob)return json({error:'live_not_yet_visible'},503);
+   return new Response(blob.body,{headers:{...dataHeaders,'Content-Type':'application/octet-stream','X-Drift-Encoding':'gzip'}});
+  }
+  if(path==='/v1/release'&&method==='GET'){const id=u.searchParams.get('id');if(!hashOK(id))return json({error:'invalid_id'},400);const r=await env.DB.prepare('SELECT manifest_json FROM releases WHERE id=?').bind(id).first();return r?json(JSON.parse(r.manifest_json)):json({error:'not_found'},404);}
+  if(path==='/v1/prune'&&method==='POST'){
+   // Only materialized convenience copies are pruned. Immutable reconstruction
+   // parts, raw responses, manifests and revision indexes are never deleted.
+   const rows=await env.DB.prepare("SELECT r.snapshot_key FROM releases r JOIN objects o ON r.snapshot_key=o.key WHERE json_extract(r.manifest_json,'$.partsKey') IS NOT NULL AND r.snapshot_key NOT IN (SELECT snapshot_key FROM releases ORDER BY created_at DESC LIMIT 7) AND r.id<>(SELECT value FROM state WHERE key='active') AND r.id<>COALESCE((SELECT previous_id FROM releases WHERE id=(SELECT value FROM state WHERE key='active')),'') ORDER BY r.created_at LIMIT 10").all();let removed=0;
+   for(const r of rows.results){if(!r.snapshot_key.startsWith('snapshots/'))continue;const exists=await env.DB.prepare('SELECT key FROM objects WHERE key=?').bind(r.snapshot_key).first();if(!exists)continue;await env.ARCHIVE.delete(r.snapshot_key);await env.DB.prepare('DELETE FROM objects WHERE key=?').bind(r.snapshot_key).run();removed++;}return json({removed});
+  }
+  if(path==='/v1/snapshot'&&['GET','HEAD'].includes(method)){
+   let release=await active(env);if(!release)return json({error:'not_initialized'},404);let blob=await object(env,release.snapshot_key);if(!blob&&release.previous_id){release=await env.DB.prepare('SELECT * FROM releases WHERE id=?').bind(release.previous_id).first();if(release)blob=await object(env,release.snapshot_key);}if(!blob)return json({error:'snapshot_not_yet_visible'},503);
+   return new Response(method==='HEAD'?null:blob.body,{headers:{...dataHeaders,'Content-Type':'application/octet-stream','X-Drift-Encoding':'gzip','X-Drift-Release':release.id}});
+  }
+  if(path==='/v1/blob'&&['GET','HEAD','PUT'].includes(method)){
+   const key=u.searchParams.get('key');if(!keyOK(key))return json({error:'invalid_key'},400);
+   if(method==='PUT'){
+    const hash=request.headers.get('X-Content-SHA256'),bytes=Number(request.headers.get('Content-Length'));if(!hashOK(hash)||!Number.isInteger(bytes)||bytes<1||bytes>8000000||!key.includes(hash))return json({error:'invalid_upload'},400);
+    const old=await env.DB.prepare('SELECT key FROM objects WHERE key=?').bind(key).first();if(old)return json({key,existing:true});
+    const usage=await env.DB.prepare('SELECT bytes FROM storage_usage WHERE id=1').first();if(usage.bytes+bytes>800000000)return json({error:'archive_budget_reached'},507);
+    const buffer=await request.arrayBuffer();if(buffer.byteLength!==bytes)return json({error:'wrong_upload_size'},400);const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),v=>v.toString(16).padStart(2,'0')).join('');if(actual!==hash)return json({error:'checksum_mismatch'},400);const day=new Date().toISOString().slice(0,10);await env.DB.prepare('INSERT OR IGNORE INTO write_quotas(day,writes) VALUES (?,0)').bind(day).run();const reserved=await env.DB.prepare('UPDATE write_quotas SET writes=writes+1 WHERE day=? AND writes<700').bind(day).run();if(reserved.meta.changes!==1)return json({error:'daily_write_budget_reached'},429);await env.ARCHIVE.put(key,buffer,{metadata:{bytes}});
+    await env.DB.prepare('INSERT OR IGNORE INTO objects(key,bytes,created_at) VALUES (?,?,?)').bind(key,bytes,new Date().toISOString()).run();return json({key,bytes});
+   }
+   const blob=await object(env,key);if(!blob)return json({error:'not_found'},404);return new Response(method==='HEAD'?null:blob.body,{headers:{...dataHeaders,'Content-Type':'application/octet-stream','Content-Length':String(blob.size)}});
+  }
+  if(path==='/v1/run'&&method==='POST'){
+   const d=await body(request);if(!idOK(d.id)||!['bootstrap','umm','production','audit','live'].includes(d.kind)||!stampOK(d.startedAt)||!['running','succeeded','partial','failed'].includes(d.status)||d.finishedAt&&!stampOK(d.finishedAt))return json({error:'invalid_run'},400);
+   await env.DB.prepare('INSERT INTO runs(id,kind,started_at,finished_at,status,summary_json) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET finished_at=excluded.finished_at,status=excluded.status,summary_json=excluded.summary_json').bind(d.id,d.kind,d.startedAt,d.finishedAt||null,d.status,JSON.stringify(d.summary||{})).run();return json({ok:true});
+  }
+  if(path==='/v1/checks'&&method==='POST'){
+   const d=await body(request);if(!idOK(d.runId)||!Array.isArray(d.checks)||d.checks.length>10)return json({error:'invalid_checks'},400);
+   const allowed=['umm','esett','entsoe','solar','live','pris','capacity'];
+   for(const c of d.checks)if(!allowed.includes(c.source)||!stampOK(c.checkedAt)||!['ok','partial','failed','seed'].includes(c.status)||c.error&&!/^[a-z_]{1,80}$/.test(c.error))return json({error:'invalid_checks'},400);
+   await env.DB.batch(d.checks.map(c=>env.DB.prepare('INSERT INTO source_status(source,checked_at,successful_at,coverage_end,status,error,run_id) VALUES (?,?,?,?,?,?,?) ON CONFLICT(source) DO UPDATE SET checked_at=excluded.checked_at,successful_at=CASE WHEN excluded.status=\'ok\' THEN excluded.successful_at ELSE source_status.successful_at END,coverage_end=COALESCE(excluded.coverage_end,source_status.coverage_end),status=excluded.status,error=excluded.error,run_id=excluded.run_id').bind(c.source,c.checkedAt,c.status==='ok'?c.checkedAt:null,c.coverageEnd||null,c.status,c.error||null,d.runId)));return json({ok:true});
+  }
+  if(path==='/v1/index'&&method==='POST'){
+   const d=await body(request);if(!Array.isArray(d.chains)||d.chains.length>20)return json({error:'invalid_index'},400);
+   for(const c of d.chains)if(!idOK(c.id)||!hashOK(c.hash)||!Number.isInteger(c.version)||c.version<1||!Number.isFinite(c.publishedAt)||typeof c.publisher!=='string'||c.publisher.length>500)return json({error:'invalid_index'},400);
+   await env.DB.batch(d.chains.map(c=>env.DB.prepare('INSERT INTO chains(id,publisher,version,published_at,complete,content_hash) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET publisher=excluded.publisher,version=excluded.version,published_at=excluded.published_at,complete=excluded.complete,content_hash=excluded.content_hash WHERE chains.content_hash<>excluded.content_hash').bind(c.id,c.publisher,c.version,c.publishedAt,c.complete?1:0,c.hash)));return json({ok:true});
+  }
+  if(path==='/v1/revisions'&&method==='POST'){
+   const d=await body(request);if(!Array.isArray(d.revisions)||d.revisions.length>20)return json({error:'invalid_revisions'},400);
+   for(const r of d.revisions)if(!idOK(r.id)||!Number.isInteger(r.version)||r.version<1||!hashOK(r.hash)||!keyOK(r.rawKey)||!stampOK(r.retrievedAt))return json({error:'invalid_revisions'},400);
+   await env.DB.batch(d.revisions.map(r=>env.DB.prepare('INSERT OR IGNORE INTO chain_revisions(id,version,content_hash,raw_key,retrieved_at) VALUES (?,?,?,?,?)').bind(r.id,r.version,r.hash,r.rawKey,r.retrievedAt)));return json({ok:true});
+  }
+  if(path==='/v1/commit'&&method==='POST'){
+   const d=await body(request);if(!hashOK(d.id)||!keyOK(d.snapshotKey)||!Array.isArray(d.rawKeys)||d.rawKeys.length>40||!d.rawKeys.every(keyOK)||!stampOK(d.createdAt)||typeof d.previousId!=='string'||d.previousId!==''&&!hashOK(d.previousId))return json({error:'invalid_release'},400);
+   const current=await active(env);if(current?.id===d.id)return json({ok:true,existing:true});if((current?.id||'')!==d.previousId)return json({error:'release_conflict'},409);
+   if(d.partsKey&&!keyOK(d.partsKey))return json({error:'invalid_archive_key'},400);
+   for(const key of [d.snapshotKey,...d.rawKeys,...(d.partsKey?[d.partsKey]:[])])if(!await env.DB.prepare('SELECT key FROM objects WHERE key=?').bind(key).first())return json({error:'release_object_missing'},409);
+   const results=await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO releases(id,snapshot_key,created_at,previous_id,manifest_json) SELECT ?,?,?,?,? WHERE (SELECT value FROM state WHERE key='active')=?").bind(d.id,d.snapshotKey,d.createdAt,d.previousId,JSON.stringify(d),d.previousId),
+    env.DB.prepare("UPDATE state SET value=? WHERE key='active' AND value=?").bind(d.id,d.previousId)
+   ]);if(results[1].meta.changes!==1)return json({error:'release_conflict'},409);return json({ok:true,id:d.id});
+  }
+  return json({error:'not_found'},404);
+ }catch{return json({error:'operation_failed'},500);}
+}};
