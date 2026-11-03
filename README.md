@@ -135,3 +135,9 @@ täcknings-, cache- och felhanteringstester och bygg därefter Worker-artefakten
 `/api/live/system?area=SE1` och `/api/live/flows?area=NO1` accepterar bara de 17 fördefinierade områdena i `web/live-zones.mjs`. Svenskt flöde kommer från Svenska kraftnät; utländska områdesflöden från ENTSO-E A11, framriktning minus bakriktning i ett gemensamt avslutat intervall. Inget nettovärde bekräftas om urvalets förbindelser saknar ett gemensamt komplett intervall. För utländska områden ingår endast förbindelser inom kartutsnittet. Områdesurvalets reaktorregister och incidenthistorik omfattar fortfarande Sverige; tomt utlandsunderlag märks uttryckligen.
 
 Prisförfrågningar använder dagligt kontrakt A01. DE/LU avgränsas dessutom till SDAC-sekvens 1, enligt entsoe-py; parallella lokala auktioner blandas inte med huvudauktionen. Prisförfrågningar har begränsad samtidighet för att undvika onödiga källtimeouter. `test-live-scope.mjs` verifierar cacheisolering, områdesurval, nettning av riktade flöden, saknad data, geografisk orientering och åtskilda prisauktioner.
+
+### Priskurva vid områdesval
+
+När ett område väljs visas publicerade dagen före-priser för innevarande och nästa svenska kalenderdygn. Diagrammen delar prisskala och har en markering för aktuell tid. Luckor förblir luckor; noll och negativa priser bevaras. Dygnsmedel är tidsvägda över täckta intervall och ofullständiga dygn märks. Sommartidsdygn får 23 respektive 25 timmar. Exakta intervallpriser kan fällas ut under varje diagram. API-hämtningen omfattar även morgondagens hela dygn; saknade morgondagspriser beskrivs som saknade i det hämtade underlaget. `test-live-prices.mjs` kontrollerar områdesurval, framtida publicerade priser, datagap, negativa/nollvärden, DST och visningen i liveläget.
+
+Flödespilar och MW-etiketter ritas sist i kartans SVG, ovanpå prisskyltarna. Skyltarna är mindre; överlagret fångar inte mus-/tangentbordsval av områden.
