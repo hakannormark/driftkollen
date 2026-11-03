@@ -34,7 +34,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def http(url,*,data=None,method=None,headers=None,limit=25000000):
     for attempt in range(3):
         try:
-            req=urllib.request.Request(url,data=data,method=method,headers=headers or {})
+            req=urllib.request.Request(url,data=data,method=method,headers={'User-Agent':'Driftkollen/1.0',**(headers or {})})
             with urllib.request.build_opener(NoRedirect).open(req,timeout=55) as r:
                 result=r.read(limit+1)
                 if len(result)>limit:raise SafeError('response_too_large')
@@ -192,8 +192,9 @@ def main():
         if fingerprint(restored)!=fingerprint(backend.snapshot()):raise SystemExit('Backup reconstruction mismatch')
         print('Independent reconstruction from immutable archive parts matches the published snapshot.');return
     backend=Backend();started=iso_now();runid=os.environ.get('GITHUB_RUN_ID',uuid.uuid4().hex)+'-'+os.environ.get('GITHUB_RUN_ATTEMPT','1')
-    run={'id':runid,'kind':args.kind,'startedAt':started,'status':'running'};backend.post('/v1/run',run)
+    run={'id':runid,'kind':args.kind,'startedAt':started,'status':'running'}
     try:
+        backend.post('/v1/run',run)
         if args.kind=='bootstrap':
             try:backend.get('/v1/manifest')
             except SafeError as e:
