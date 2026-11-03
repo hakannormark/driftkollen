@@ -54,3 +54,13 @@ CSV kan exporteras för valda störningsrader eller produktionsdygn. Originalmed
 Diagrammen utgår uttryckligen från första publiceringen. Förlängningar av varaktigheten räknas separat från framflyttningar av sluttiden; en ren kalenderflytt ger ingen förlängning av längden. Förkortningar och återkommande förlängningar bevaras i ordning och summeras inte som ett konstlat nettobortfall. Över versionsluckor räknas ingen okänd förlängning. Pågående händelser är märkta som prognoser, och senaste rapporterade slut betecknas inte som verifierad faktisk återstart.
 
 `node scripts/test-incident-bars.mjs` kontrollerar diagrammens verkliga underlag och antal versioner. `revisionSeries` i `web/analytics.mjs` är den testade beräkningskällan för den här vyn.
+
+## Reaktorernas år
+
+Vyn `#year` och kärnkraftens översikt innehåller ett gemensamt årsdiagram med en rad per reaktor. Diagrammet omfattar januari–december, inklusive tydligt skild prognosperiod efter senaste UMM-hämtning. Grönt betyder ingen hittad rapporterad begränsning, inte bekräftad uppmätt drift. Positiva kapacitetsprofiler visar planerade, oplanerade och överlappande typer; vit skraffering skiljer delvis nedsatt effekt från fullstopp. Berörda källkedjor går att öppna genom att klicka eller använda tangentbordet på markeringarna.
+
+Beräkningen använder exakta profilgränser, förenar överlapp per generator och lägger inte hela anläggningens bortfall ovanpå dess generatorer. Migrerade generatorers mindre effekt tas inte som hela reaktorns referenseffekt. Fullstoppsdygn räknar bara förfluten tid fram till datagränsen. PRIS datum avgör vilka historiska reaktorer som visas; avställningsdagen ingår då PRIS anger datum, inte exakt klockslag. Perioder före hämtad historik markeras som okända, och framtid utan rapporterade planer antas inte vara drift.
+
+Förlängningsmarkeringen visar delar som lagts till av direkt efterföljande versioner där både varaktighet och sluttid ökade mer än toleransen, med överlappande gamla och nya intervall. Rena kalenderflyttar markeras inte som förlängning. Förlängningsfönstren klipps till senaste positiva MW-profil, så återtagna eller senare förkortade delar inte ligger kvar. Sammanställningen är retrospektiv och verifierar inte faktisk återstart.
+
+`node scripts/test-reactor-year.mjs` täcker års-/sommargränser, fullstopp kontra delvis nedsättning, noll-MW-profiler, överlapp, generatorer, förlängningar, rena kalenderflyttar, versionsluckor, avställda reaktorer, prognoser och verkliga källrader. Årsvyn exporterar även hela tidsindelningen till CSV.
