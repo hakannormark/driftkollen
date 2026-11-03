@@ -59,7 +59,7 @@ class Backend:
     def post(self,path,data):return json.loads(self.request(path,data))
     def archive(self,value,prefix='raw',suffix='json.gz'):
         raw=value if isinstance(value,bytes) else encoded(value)
-        compressed=gzip.compress(raw,mtime=0);digest=hashlib.sha256(compressed).hexdigest();key=f'{prefix}/{digest}.{suffix}'
+        compressed=bytearray(gzip.compress(raw,compresslevel=9,mtime=0));compressed[9]=3;compressed=bytes(compressed);digest=hashlib.sha256(compressed).hexdigest();key=f'{prefix}/{digest}.{suffix}'
         if len(compressed)>8000000:raise SafeError('upload_too_large')
         self.request('/v1/blob?'+urllib.parse.urlencode({'key':key}),compressed,method='PUT',headers={'Content-Length':str(len(compressed)),'X-Content-SHA256':digest})
         if prefix=='raw':self.raw_keys.append(key)
@@ -130,7 +130,7 @@ def collect_production(backend,snapshot,*,audit=False):
     esett=[]
     for left,right in windows:
         if right<dt.date(2022,1,1):continue
-        args={'mba':AREAS,'resolution':'day','start':dt.datetime.combine(max(left,dt.date(2022,1,1)),dt.time(),SE).astimezone(UTC).isoformat(),'end':dt.datetime.combine(right,dt.time(),SE).astimezone(UTC).isoformat()}
+        args={'mba':AREAS,'resolution':'day','start':dt.datetime.combine(max(left,dt.date(2022,1,1)),dt.time(),SE).astimezone(UTC).isoformat(timespec='milliseconds').replace('+00:00','Z'),'end':dt.datetime.combine(right,dt.time(),SE).astimezone(UTC).isoformat(timespec='milliseconds').replace('+00:00','Z')}
         payload=upstream('https://api.opendata.esett.com/EXP16/Aggregate',args);backend.archive(payload);esett+=json.loads(payload)
     result=merge_esett(snapshot,esett,today)
     token=os.environ.get('ENTSOE_TOKEN','').strip()
@@ -195,6 +195,7 @@ def main():
     run={'id':runid,'kind':args.kind,'startedAt':started,'status':'running'}
     try:
         backend.post('/v1/run',run)
+        revisions=[]
         if args.kind=='bootstrap':
             try:backend.get('/v1/manifest')
             except SafeError as e:
@@ -218,6 +219,9 @@ def main():
                 backend.post('/v1/run',{**run,'status':'succeeded','finishedAt':iso_now(),'summary':{'unchanged':True}});print('UMM checked; no new or corrected versions.');return
             changed=[t for t in snapshot['threads'] if t['id'] in changed]
         release=publish(backend,snapshot,previous,manifest,changed,args.kind)
+        if revisions:
+            raw_bundle=backend.archive({'rawKeys':list(dict.fromkeys(backend.raw_keys))},'seed')
+            backend.revisions([{**r,'rawKey':raw_bundle,'retrievedAt':iso_now()} for r in revisions])
         sources=['umm','esett','entsoe'] if args.kind in ('bootstrap','audit') else ['umm'] if args.kind=='umm' else ['esett','entsoe']
         backend.post('/v1/checks',{'runId':runid,'checks':[{'source':s,'checkedAt':iso_now(),'status':'seed' if args.kind=='bootstrap' else 'ok','coverageEnd':dt.datetime.fromtimestamp(snapshot['meta']['lastPublication'],UTC).isoformat() if s=='umm' else snapshot['meta']['productionLast'] if s=='esett' else snapshot['unitProduction']['meta']['lastDate']} for s in sources]})
         backend.post('/v1/run',{**run,'status':'succeeded','finishedAt':iso_now(),'summary':{'release':release['id'],'counts':release['counts']}})
