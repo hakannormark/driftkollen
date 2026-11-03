@@ -79,7 +79,7 @@ export function measuredPlantRows(unit,f){
  if(!unit)return [];
  return unit.days.filter(([s])=>s>=f.from&&s<Math.min(f.to,f.now??Infinity)).map(([s,mwh,hours,generators])=>{
   const date=calendarDate.format(new Date(s*1000));
-  return {date,stamp:s,mwh,hours,generators,complete:generators>=unit.expectedGenerators&&Math.abs(hours-dayHours(date))<.0001};
+  return {date,stamp:s,mwh,hours,generators,complete:generators>=unit.expectedGenerators&&Math.abs(hours-dayHours(date))<.0001&&s+hours*3600<=Math.min(f.to,f.now??Infinity)};
  });
 }
 // Compare the same complete-day observations used in each plant's detail view.
@@ -90,9 +90,33 @@ export function productionByFuel(data,events,f,fuel){
   const name=events.find(e=>e.unit===unit.id)?.name||displayName(unit.name);
   const rows=measuredPlantRows(unit,f).filter(r=>r.complete),hours=rows.reduce((a,r)=>a+r.hours,0);
   const mwh=rows.length?rows.reduce((a,r)=>a+r.mwh,0):null;
-  return {id:unit.id,name,mwh,hours,days:rows.length,meanMW:hours?mwh/hours:null,periodHours,
+  return {id:unit.id,name,mwh,hours,capacity:plantCapacity(data,unit,rows),days:rows.length,meanMW:hours?mwh/hours:null,periodHours,
    first:rows[0]?.date,last:rows.at(-1)?.date,generators:unit.expectedGenerators};
  }).sort((a,b)=>(b.mwh??-Infinity)-(a.mwh??-Infinity)||a.name.localeCompare(b.name,'sv'));
+}
+const capacityIndexes=new WeakMap();
+export function capacityReference(data,unit){
+ const key=s=>displayName(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const reactor=unit.fuel===14?(data.reactors||[]).find(r=>key(r.unitName)===key(unit.name)):null;
+ if(reactor?.netElectricalCapacity>0)return {mw:reactor.netElectricalCapacity,source:'IAEA PRIS · aktuell/sista nettoeffekt',reactor};
+ let index=capacityIndexes.get(data.threads||data);
+ if(!index){index=new Map();for(const t of data.threads||[])for(const v of t.versions)for(const u of v.units){if(!(u.capacity>0))continue;const old=index.get(u.id);if(!old||v.pub>old.pub)index.set(u.id,{mw:u.capacity,pub:v.pub,source:'UMM · rapporterad anläggningseffekt (netto ej verifierat)'});}capacityIndexes.set(data.threads||data,index);}
+ return index.get(unit.id)||{mw:null,source:'Referenseffekt saknas'};
+}
+// A covered-day reference calculation, never an official historical capacity factor.
+// Missing days are excluded from both numerator and denominator. Reactor own-use
+// after permanent shutdown is not used to calculate an operating capacity factor.
+export function plantCapacity(data,unit,rows){
+ const reference=capacityReference(data,unit),r=reference.reactor;
+ const covered=rows.filter(d=>d.complete&&(!r?.commercialDate||d.date>=r.commercialDate.slice(0,10))&&(!r?.shutdownDate||d.date<=r.shutdownDate.slice(0,10)));
+ const hours=covered.reduce((s,d)=>s+d.hours,0),mwh=covered.reduce((s,d)=>s+d.mwh,0);
+ return {...reference,hours,factor:reference.mw>0&&hours>0?mwh/(reference.mw*hours):null};
+}
+export function methodAudit(data,events,f){
+ const selected=selectEvents(events,f),series=(data.unitProduction?.units||[]).filter(u=>(!f.unit||u.id===f.unit)&&(f.fuel==='all'||fuelKey(u.fuel)===f.fuel));
+ let days=0,first=null,last=null;
+ for(const u of series)for(const r of measuredPlantRows(u,f))if(r.complete){days++;if(first===null||r.date<first)first=r.date;if(last===null||r.date>last)last=r.date;}
+ return {chains:selected.length,versions:selected.reduce((n,e)=>n+e.versions.length,0),incomplete:selected.filter(e=>!e.complete).length,eligible:summarize(selected,f).eligible,plants:series.length,days,first,last};
 }
 // eSett's aggregate rows have no plant identifier. Plant rows come only from A73.
 export function productionSelection(data,events,f){

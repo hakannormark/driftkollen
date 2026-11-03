@@ -23,5 +23,5 @@ for(const period of history.periods){
 assert(history.periods.at(-1).partial,'2026 is not represented as a complete year');
 const year2025=buildReactorProduction(data,{mode:'months',year:2025,now});assert.equal(year2025.reactors.length,6);for(const u of year2025.reactors)assert.equal(u.color,history.reactors.find(x=>x.id===u.id).color);
 for(const m of [history,year2025,buildReactorProduction(data,{mode:'months',year:2014,now})]){const html=renderReactorProduction(m);assert(!html.includes('NaN'));assert(!html.includes('undefined'));assert(html.includes('reactor-production-mode'));assert(html.includes('mätdata saknas')); }
-assert(renderProductionPeriod(history,0).includes('GWh'));assert(renderProductionPeriod(history,0).includes('Dygn saknas'));assert(!renderReactorProduction(history).includes('kapacitetsfaktor'));
+assert(renderProductionPeriod(history,0).includes('GWh'));assert(renderProductionPeriod(history,0).includes('Dygn saknas'));assert(renderReactorProduction(history).includes('Kapacitetsfaktor'));
 console.log('Reaktorproduktion: kompletta dygn, noll, negativa värden, DST, avställningar, år/månadssummor, täckning och presentation godkända.');

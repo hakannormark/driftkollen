@@ -2,6 +2,23 @@
 
 Svenskt analysverktyg för historiska produktionsbegränsningar, ändrade sluttider och uppmätt elproduktion. Byggt på verkliga källsvar; inga syntetiska observationer används.
 
+## Dokumentation
+
+- [Arkitektur, förvaltning och återställning](docs/ARCHITECTURE.md)
+- [Driftplan med GitHub Free och Cloudflare](docs/DRIFTPLAN.md)
+- [Förslag efter granskning av kärnkrafts- och havsvindspresentationerna](docs/PRESENTATIONSFORSLAG.md)
+- [Källor och kartunderlag](docs/SOURCES.md)
+
+Samlad kontroll: `npm test` eller `node scripts/check.mjs`. Ingen schemalagd insamling eller migrering aktiveras av en GitHub-push. Befintlig Sites-publicering är privat.
+
+## Kapacitetsfaktor, metodfilter och elkarta
+
+Anläggningstabeller och reaktorproduktionens periodtabell visar kapacitetsfaktor med fast referenseffekt: nettoenergi / (MW × täckta timmar). För kärnkraft används PRIS aktuell/sista nettoeffekt; andra anläggningar får senast rapporterad anläggningseffekt i UMM med uttrycklig notering om att nettoeffekten inte är verifierad. Okänd effekt ger streck. Små saknade generatorer kan underskatta ett helt kraftverks produktion. Historiska effektändringar är inte justerade, och ofullständigt täckta perioder är inte helårsutfall. PRIS officiella livstidsmått visas separat. `test-capacity.mjs` täcker nämnare, datagap, DST, avställning och ändrad referenskälla.
+
+Metod & data har en urvalssammanställning som påverkas av kraftslag, period, anläggning och (för UMM) stopptyp. Databasens totala omfattning och definitionerna nedanför är uttryckligen globala. Filtren visar därför en faktisk förändring utan att källdokumentationen försvinner.
+
+Livelägets karta visar dagen före-pris för aktuellt intervall per elområde och Svenska kraftnäts senast publicerade fysiska flöden med riktningspilar och MW. Välj ett område i kartan eller listan för att se bara dess förbindelser. Priser och flöden har separata tidsstämplar. Landkonturerna kommer från Natural Earth; elområdesgränser och anslutningspunkter är schematiska, vilket anges i vyn. Tabellen ger samma flödesvärden i läsbar form. `test-live-map.mjs` täcker prisintervall, saknade/negativa/nollvärden, urval, riktning och äldre värden.
+
 ## Kör lokalt
 
 Node.js 20+ och Python 3.11+ samt curl. Inga npm-beroenden behövs.

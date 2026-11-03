@@ -1,0 +1,40 @@
+# Arkitektur och förvaltning
+
+## Flöde i nuvarande version
+
+```text
+Nord Pool + eSett + PRIS → import_data.py → prepare_data.py → snapshot.json
+ENTSO-E A73             → import_entsoe.py               → unit-production.json
+web/* + worker/runtime.mjs + worker/live-data.mjs + JSON  → generate-worker.mjs
+                                                        → worker/index.js
+                                                        → build.sh → dist/server/index.js
+                                                        → Sites privat publicering
+```
+
+Webbläsaren gör historisk filtrering/visualisering på snapshoten. Historiska data är daterade importer, inte en automatisk serverdatabas. `/api/live/*` gör fasta serveranrop med separata cachetider. Besöksuppdateringar ändrar inte Git eller grundsnapshoten. `data/live-seed.json` är en daterad reserv vid tom cache/källfel, inte ett aktuellt mätvärde bara för att sidan har laddats om.
+
+## Viktiga filer
+
+| Plats | Ansvar |
+| --- | --- |
+| `web/analytics.mjs` | händelsekedjor, prognosmått, kapacitetsintegral, produktionsurval, referensberäknad kapacitetsfaktor |
+| `web/app.mjs` | navigation, filter, tabeller, dialoger, export, metodsidans urvalssammanställning |
+| `web/reactor-year.mjs` | reaktorernas rapporterade begränsningar över kalenderåret |
+| `web/reactor-production.mjs` | staplad uppmätt produktion per reaktor och kapacitetsfaktor i periodtabell |
+| `web/live-dashboard.mjs`, `web/live-map.mjs` | systemöversikt, reaktorer, källstatus, områdespriser och flödeskarta |
+| `worker/live-data.mjs` | källparsers, tidskontroller, cache och reservdata |
+| `worker/runtime.mjs` | webbrutter och API, fasta källor och serverhemligheter |
+| `scripts/import_entsoe.py` | återupptagbar historikimport av uppmätt produktion |
+| `data/audit.json` | importens täckning och kvalitetsmått |
+
+## Hemligheter och GitHub
+
+`ENTSOE_TOKEN` ska finnas som serverhemlighet. Lokal import kan läsa `../.secrets/entsoe-token.txt` utanför repot. Vid en framtida Actions-import läggs hemligheten i GitHub Actions Secrets. Token ska inte hamna i kommandoradsargument, loggar eller versionshanterade filer. `.env*`, hemlighetsfiler, råcache och byggarkiv ignoreras.
+
+Sites håller en egen källhistorik för publicering. GitHub-repot är en separat privat kopia för förvaltning. En push till GitHub aktiverar inte datainsamling eller Cloudflare-driftsättning. `.openai/hosting.json` identifierar befintlig Sites-publicering och innehåller inga hemligheter. Bevara dess identitet vid Sites-uppdateringar.
+
+## Kontroller och återställning
+
+Kör `node scripts/check.mjs` för projektets tester och bygg-/artefaktkontroll. Importtester använder fixtures och befintlig data; inget test ska kräva en publicerad ENTSO-E-token. Tester täcker bland annat gzip/JSON-regression, DST, luckor, överlapp, återstartsprognoser, kapacitetsreferenser och livesvar.
+
+Återställ publicering genom att publicera en tidigare verifierad version med samma privata åtkomst. Felaktiga källsvar ska inte ersätta en godkänd datautgåva med tomma eller påhittade värden. D1/R2-backup och återställningsövning hör till den planerade serverinsamlingen; de finns inte aktiverade ännu.

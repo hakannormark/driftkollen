@@ -13,3 +13,8 @@ data/*.log
 __pycache__/
 .cache/
 .env.local
+.env
+.env.*
+.secrets/
+*.pem
+*.key
