@@ -1,6 +1,7 @@
+import {LIVE_AREA_CONFIG,LIVE_CONNECTIONS} from '../web/live-zones.mjs';
 // Fixed upstream endpoints only. Credentials and raw upstream errors never leave this module.
 const LIVE_COUNTRY='10YSE-1--------K';
-const LIVE_ZONES={SE1:'10Y1001A1001A44P',SE2:'10Y1001A1001A45N',SE3:'10Y1001A1001A46L',SE4:'10Y1001A1001A47J'};
+const LIVE_ZONES=Object.fromEntries(Object.entries(LIVE_AREA_CONFIG).map(([area,c])=>[area,c.id]));
 const LIVE_FUELS={B01:'Biomassa',B04:'Gas',B05:'Kol',B06:'Olja',B09:'Geotermi',B10:'Pumpkraft',B11:'Strömkraft',B12:'Magasinsvattenkraft',B14:'Kärnkraft',B15:'Annan förnybar',B16:'Solkraft',B17:'Avfall',B18:'Vindkraft till havs',B19:'Vindkraft på land',B20:'Övrigt'};
 const liveMemory=new Map(),livePending=new Map(),liveFailures=new Map();
 const liveTag=(xml,name)=>{const n=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return xml.match(new RegExp('<(?:[\\w-]+:)?'+n+'(?:\\s[^>]*)?>([^<]*)</(?:[\\w-]+:)?'+n+'>'))?.[1]?.trim()??''};
@@ -26,7 +27,7 @@ export function parseLiveXml(xml,{kind}={}){
     points.push([a,Math.min(b,end),mw]);
    }
   }
-  return {fuel,name:LIVE_FUELS[fuel]||fuel,direction,currency,points};
+  return {fuel,name:LIVE_FUELS[fuel]||fuel,direction,currency,points,...(kind==='price'?{sequence:liveTag(s,'classificationSequence_AttributeInstanceComponent.position'),contract:liveTag(s,'contract_MarketAgreement.type')}:{} )};
  });
 }
 export function liveIntervals(series,from,to){
@@ -34,10 +35,16 @@ export function liveIntervals(series,from,to){
  for(const s of series)for(const [a,b,mw] of s.points){for(let t=Math.max(from,Math.ceil(a/900)*900);t+900<=Math.min(b,to);t+=900){const old=map.get(t);if(old!==undefined&&Math.abs(old-mw)>.0001)throw Error('conflicting_series');map.set(t,mw)}}
  return map;
 }
+// entsoe-py distinguishes Germany's SDAC auction (sequence 1) from secondary
+// local auctions. Never merge their different prices into the same quarter.
+export function dayAheadPriceIntervals(series,area,from,to){
+ const selected=series.filter(s=>(!s.contract||s.contract==='A01')&&(area!=='DELU'||s.sequence==='1'));
+ return liveIntervals(selected,from,to);
+}
 export function combineLiveSystem(generation,loads,{from,to,now}={}){
  const gen=generation.filter(s=>s.direction==='generation'),fuels=[...new Set(gen.map(s=>s.fuel))].sort();
  const maps=fuels.map(f=>liveIntervals(gen.filter(s=>s.fuel===f),from,to)),load=liveIntervals(loads,from,to),rows=[];
- for(let t=from;t+900<=Math.min(to,now);t+=900){const values=maps.map(m=>m.get(t)??null),complete=values.every(v=>v!==null);rows.push({start:t,end:t+900,values,total:complete?values.reduce((a,b)=>a+b,0):null,load:load.get(t)??null})}
+ for(let t=from;t+900<=Math.min(to,now);t+=900){const values=maps.map(m=>m.get(t)??null),complete=values.length>0&&values.every(v=>v!==null);rows.push({start:t,end:t+900,values,total:complete?values.reduce((a,b)=>a+b,0):null,load:load.get(t)??null})}
  return {fuels:fuels.map(f=>({code:f,name:LIVE_FUELS[f]||f})),rows,scope:'Publicerade produktionsslag i landserien; täckningen kan variera. Pumpförbrukning ingår inte i produktionssumman.'};
 }
 export function normalizeLiveFlows(records,now=Date.now()/1000){
@@ -52,6 +59,28 @@ export function normalizeLiveFrequency(d,now){
  const start=Number(d.StartPointUTC)/1000,end=Number(d.EndPointUTC)/1000,step=Number(d.PeriodTickMs)/1000,values=d.Measurements;
  if(!Array.isArray(values)||!values.length||values.some(v=>!Number.isFinite(v)||v<45||v>55)||step!==60||!Number.isFinite(start)||!Number.isFinite(end)||Math.abs(start+(values.length-1)*step-end)>step*1.1||end>now+60)throw Error('frequency_timeline_unverified');
  return {time:end,value:values.at(-1),points:values.map((v,i)=>[start+i*step,v])};
+}
+export function selectSwedishFlows(d,area){
+ const edges=d.edges.filter(e=>e.from===area||e.to===area),expected=LIVE_CONNECTIONS.filter(p=>p.includes(area));
+ const complete=expected.every(p=>edges.some(e=>p.includes(e.from)&&p.includes(e.to)));
+ return {...d,edges,complete,netExport:complete?edges.reduce((s,e)=>s+(e.from===area?e.mw:-e.mw),0):null,scopeLimited:false};
+}
+export function regionalFlowSnapshot(pairs,{area,from,to,now}){
+ const expected=LIVE_CONNECTIONS.filter(p=>p.includes(area)),valid=pairs.filter(p=>p.forward?.size&&p.reverse?.size);
+ let time=null;
+ for(let t=Math.floor(Math.min(to,now)/900)*900-900;t>=from;t-=900)if(valid.length&&valid.every(p=>p.forward.has(t)&&p.reverse.has(t))){time=t;break;}
+ const edges=time===null?[]:valid.map(p=>{const signed=p.forward.get(time)-p.reverse.get(time);return {from:signed>=0?p.from:p.to,to:signed>=0?p.to:p.from,mw:Math.abs(signed)};});
+ const complete=edges.length===expected.length,missing=expected.filter(p=>!edges.some(e=>p.includes(e.from)&&p.includes(e.to))).map(p=>p.join(' → '));
+ return {area,time,edges,complete,missing,scopeLimited:true,netExport:complete?edges.reduce((s,e)=>s+(e.from===area?e.mw:-e.mw),0):null};
+}
+async function fetchRegionalFlows(area,env,{now,from,to,fetchedAt}){
+ const expected=LIVE_CONNECTIONS.filter(p=>p.includes(area));if(!LIVE_ZONES[area])throw Error('unknown_area');
+ const pairs=await Promise.all(expected.map(async([a,b])=>{
+  try{const series=await Promise.all([liveEntsoe({documentType:'A11',out_Domain:LIVE_ZONES[a],in_Domain:LIVE_ZONES[b]},env,from,to),liveEntsoe({documentType:'A11',out_Domain:LIVE_ZONES[b],in_Domain:LIVE_ZONES[a]},env,from,to)]);
+   return {from:a,to:b,forward:liveIntervals(series[0],from,to),reverse:liveIntervals(series[1],from,to)};
+  }catch{return {from:a,to:b};}
+ }));
+ return {fetchedAt,...regionalFlowSnapshot(pairs,{area,from,to,now}),source:'ENTSO-E A11 · fysiska flöden för områdets förbindelser inom kartutsnittet'};
 }
 export function normalizeBackupPrices(rows){
  if(!Array.isArray(rows)||!rows.length)throw Error('invalid_price_feed');
@@ -75,27 +104,29 @@ async function liveRead(url,format='json',timeoutMs=25000){
  if(!r.ok)throw Error(r.status===401||r.status===403?'source_access_denied':r.status===429?'source_rate_limit':'source_unavailable');
  const body=await r.text();if(body.length>2000000)throw Error('response_too_large');return format==='xml'?body:JSON.parse(body);
 }
+async function liveMapLimit(items,limit,fn){const results=Array(items.length);let cursor=0;await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{while(cursor<items.length){const i=cursor++;results[i]=await fn(items[i]);}}));return results;}
 const liveDate=d=>new Date(d*1000).toISOString().slice(0,10),liveApiDate=d=>new Date(d*1000).toISOString().slice(0,16).replace(/[-T:]/g,'');
 async function liveEntsoe(params,env,start,end,timeoutMs=25000){
  if(!env.ENTSOE_TOKEN)throw Error('entsoe_not_configured');
  const url=new URL('https://web-api.tp.entsoe.eu/api');for(const [k,v]of Object.entries({...params,periodStart:liveApiDate(start),periodEnd:liveApiDate(end),securityToken:env.ENTSOE_TOKEN}))url.searchParams.set(k,v);
  return parseLiveXml(await liveRead(url,'xml',timeoutMs),{kind:params.documentType==='A44'?'price':'power'});
 }
-export async function fetchLivePart(kind,env,{now=Date.now()/1000,baseline='2026-11-02T00:00:00Z'}={}){
+export async function fetchLivePart(kind,env,{now=Date.now()/1000,baseline='2026-11-02T00:00:00Z',area='all'}={}){
  const fetchedAt=now,today=Math.floor(now/86400)*86400,from=Math.floor((now-24*3600)/900)*900,to=Math.floor(now/900)*900;
  if(kind==='system'){
-  const days=[today-86400,today];const g=[],l=[],errors=[];
-  await Promise.all(days.map(async d=>{const rs=await Promise.allSettled([liveEntsoe({documentType:'A75',processType:'A16',in_Domain:LIVE_COUNTRY},env,d,d+86400),liveEntsoe({documentType:'A65',processType:'A16',outBiddingZone_Domain:LIVE_COUNTRY},env,d,d+86400)]);rs.forEach((r,i)=>{if(r.status==='fulfilled')(i?l:g).push(...r.value);else errors.push(i?'load':'generation')})}));
+  const domain=area==='all'?LIVE_COUNTRY:LIVE_ZONES[area];if(!domain)throw Error('unknown_area');const days=[today-86400,today];const g=[],l=[],errors=[];
+  await Promise.all(days.map(async d=>{const rs=await Promise.allSettled([liveEntsoe({documentType:'A75',processType:'A16',in_Domain:domain},env,d,d+86400),liveEntsoe({documentType:'A65',processType:'A16',outBiddingZone_Domain:domain},env,d,d+86400)]);rs.forEach((r,i)=>{if(r.status==='fulfilled')(i?l:g).push(...r.value);else errors.push(i?'load':'generation')})}));
   if(!g.length&&!l.length)throw Error(env.ENTSOE_TOKEN?'generation_load_unavailable':'entsoe_not_configured');
-  return {fetchedAt,...combineLiveSystem(g,l,{from,to,now}),errors:[...new Set(errors)],source:'ENTSO-E A75/A65 · realiserad produktion och last, preliminära periodvärden'};
+  return {fetchedAt,area,...combineLiveSystem(g,l,{from,to,now}),scope:area==='all'?'Hela Sverige · publicerade kraftslag':LIVE_AREA_CONFIG[area].name+' · områdets publicerade kraftslag',errors:[...new Set(errors)],source:'ENTSO-E A75/A65 · realiserad produktion och last, preliminära periodvärden'};
  }
  if(kind==='prices'){
-  const areas=await Promise.all(Object.entries(LIVE_ZONES).map(async([area,id])=>{try{const series=await liveEntsoe({documentType:'A44',in_Domain:id,out_Domain:id},env,today,today+86400,10000),points=[...liveIntervals(series,today-86400,today+86400)].map(([start,value])=>({start,end:start+900,value})).sort((a,b)=>a.start-b.start);if(!points.some(p=>p.start<=now&&p.end>now))throw Error('current_price_missing');return {area,points,source:'ENTSO-E'}}catch{try{const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now*1000));const rows=await liveRead('https://www.elprisetjustnu.se/api/v1/prices/'+day.slice(0,4)+'/'+day.slice(5)+'_'+area+'.json');return {area,points:normalizeBackupPrices(rows),source:'Elpriset just nu · ENTSO-E',fallback:true}}catch{return {area,points:[],error:'price_unavailable'}}}}));
+  const areas=await liveMapLimit(Object.entries(LIVE_ZONES),5,async([area,id])=>{try{const series=await liveEntsoe({documentType:'A44',in_Domain:id,out_Domain:id,'contract_MarketAgreement.type':'A01',...(area==='DELU'?{'classificationSequence_AttributeInstanceComponent.position':'1'}:{})},env,today-86400,today+86400,20000),points=[...dayAheadPriceIntervals(series,area,today-86400,today+86400)].map(([start,value])=>({start,end:start+900,value})).sort((a,b)=>a.start-b.start);if(!points.some(p=>p.start<=now&&p.end>now))throw Error('current_price_missing');return {area,points,source:'ENTSO-E'}}catch{try{if(!/^SE[1-4]$/.test(area))throw Error('no_backup_for_area');const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now*1000));const rows=await liveRead('https://www.elprisetjustnu.se/api/v1/prices/'+day.slice(0,4)+'/'+day.slice(5)+'_'+area+'.json');return {area,points:normalizeBackupPrices(rows),source:'Elpriset just nu · ENTSO-E',fallback:true}}catch{return {area,points:[],error:'price_unavailable'}}}});
   return {fetchedAt,areas,source:'ENTSO-E A44 · reservkälla Elpriset just nu. Dagen före-pris i EUR/MWh, utan skatter och avgifter'};
  }
+ if(kind==='flows'&&area!=='all'&&!/^SE[1-4]$/.test(area))return fetchRegionalFlows(area,env,{now,from,to,fetchedAt});
  if(kind==='flows'){
   const url=new URL('https://data.svk.se/sv/api/3/action/datastore_search');url.searchParams.set('resource_id','4aa94b88-9f42-4f0a-a6a8-8e47aadc782a');url.searchParams.set('limit','100');url.searchParams.set('sort','start_time_utc desc');
-  const d=await liveRead(url);if(!d.success||!Array.isArray(d.result?.records))throw Error('flows_unavailable');return {fetchedAt,...normalizeLiveFlows(d.result.records,now),source:'Svenska kraftnät · uppmätta fysiska flöden per marknadstidsenhet'};
+  const d=await liveRead(url);if(!d.success||!Array.isArray(d.result?.records))throw Error('flows_unavailable');const normalized=normalizeLiveFlows(d.result.records,now);return {fetchedAt,area,...(area==='all'?normalized:selectSwedishFlows(normalized,area)),source:'Svenska kraftnät · uppmätta fysiska flöden per marknadstidsenhet'};
  }
  if(kind==='operators'){
   const results=await Promise.allSettled([liveRead('https://group.vattenfall.com/se/var-verksamhet/vara-energislag/karnkraft/aktuell-karnkraftsproduktion','xml').then(parseVattenfallProduction),liveRead('https://okg.se/.netlify/functions/getReactorOutput').then(d=>[parseOkgProduction(d)])]);
@@ -105,7 +136,7 @@ export async function fetchLivePart(kind,env,{now=Date.now()/1000,baseline='2026
  if(kind==='outages'){
   const records=new Map();let stop,complete=false,pages=0;
   while(pages++<8){
-   const url=new URL('https://ummapi.nordpoolgroup.com/messages');for(const a of Object.values(LIVE_ZONES))url.searchParams.append('areas',a);url.searchParams.set('messageTypes','1');url.searchParams.set('includeOutdated','true');url.searchParams.set('limit','1000');url.searchParams.set('publicationStartDate',new Date(Math.min(now-2*86400,Date.parse(baseline)/1000-86400)*1000).toISOString());if(stop)url.searchParams.set('publicationStopDate',stop);
+   const url=new URL('https://ummapi.nordpoolgroup.com/messages');for(const a of ['SE1','SE2','SE3','SE4'])url.searchParams.append('areas',LIVE_ZONES[a]);url.searchParams.set('messageTypes','1');url.searchParams.set('includeOutdated','true');url.searchParams.set('limit','1000');url.searchParams.set('publicationStartDate',new Date(Math.min(now-2*86400,Date.parse(baseline)/1000-86400)*1000).toISOString());if(stop)url.searchParams.set('publicationStopDate',stop);
    const d=await liveRead(url);if(!Array.isArray(d.items))throw Error('outages_unavailable');const before=records.size;for(const m of d.items)records.set(m.messageId+'|'+m.version,m);
    if(d.items.length<1000){complete=true;break}if(before===records.size)break;stop=d.items.at(-1).publicationDate;
   }
@@ -122,17 +153,18 @@ export function livePartScore(kind,d,now){
 }
 export async function liveEndpoint(kind,env,request,ctx,baseline,initial={}){
  const ttls={system:300,prices:900,flows:900,frequency:60,outages:300,operators:60};if(!ttls[kind])return Response.json({error:'unknown_live_part'},{status:404});
- const now=Date.now()/1000,recentFailure=liveFailures.get(kind),headers={'Cache-Control':'no-store'};
+ const area=new URL(request.url).searchParams.get('area')||'all';if(area!=='all'&&!Object.hasOwn(LIVE_ZONES,area))return Response.json({error:'unknown_area'},{status:400});
+ const cacheId=kind+'|'+(['system','flows'].includes(kind)?area:'all'),now=Date.now()/1000,recentFailure=liveFailures.get(cacheId),headers={'Cache-Control':'no-store'};
  if(recentFailure&&now-recentFailure.at<60)return Response.json(recentFailure.body,{headers});
- const key=new Request(new URL('/internal-cache/live-v1/'+kind,request.url)),cache=globalThis.caches?.default;
- let old=liveMemory.get(kind)||initial[kind];if(cache){try{const r=await cache.match(key);if(r){const cached=await r.json();if(!old||cached.fetchedAt>old.fetchedAt)old=cached}}catch{}}
+ const key=new Request(new URL('/internal-cache/live-v2/'+cacheId,request.url)),cache=globalThis.caches?.default;
+ let old=liveMemory.get(cacheId)||(area==='all'?initial[kind]:null);if(cache){try{const r=await cache.match(key);if(r){const cached=await r.json();if(!old||cached.fetchedAt>old.fetchedAt)old=cached}}catch{}}
  if(old&&now-old.fetchedAt<ttls[kind])return Response.json({...old,checkedAt:now},{headers});
- const fail=e=>{const body=old?{...old,checkedAt:now,refreshError:'source_unavailable'}:{fetchedAt:null,checkedAt:now,status:'unavailable',error:['entsoe_not_configured','frequency_timeline_unverified','source_access_denied','source_rate_limit'].includes(e.message)?e.message:'source_unavailable'};liveFailures.set(kind,{at:now,body});return body};
- if(!livePending.has(kind))livePending.set(kind,fetchLivePart(kind,env,{baseline}).then(async d=>{
-  if(old&&livePartScore(kind,old,now)>livePartScore(kind,d,now)){const body={...old,refreshError:'partial_source_response'};liveFailures.set(kind,{at:now,body});return body}
-  liveMemory.set(kind,d);if(cache&&typeof ctx?.waitUntil==='function')ctx.waitUntil(cache.put(key,Response.json(d,{headers:{'Cache-Control':'max-age=86400'}})));return d;
- }).catch(fail).finally(()=>livePending.delete(kind)));
- const pending=livePending.get(kind);
+ const fail=e=>{const body=old?{...old,checkedAt:now,refreshError:'source_unavailable'}:{fetchedAt:null,checkedAt:now,status:'unavailable',error:['entsoe_not_configured','frequency_timeline_unverified','source_access_denied','source_rate_limit'].includes(e.message)?e.message:'source_unavailable'};liveFailures.set(cacheId,{at:now,body});return body};
+ if(!livePending.has(cacheId))livePending.set(cacheId,fetchLivePart(kind,env,{baseline,area}).then(async d=>{
+  if(old&&livePartScore(kind,old,now)>livePartScore(kind,d,now)){const body={...old,refreshError:'partial_source_response'};liveFailures.set(cacheId,{at:now,body});return body}
+  liveMemory.set(cacheId,d);if(cache&&typeof ctx?.waitUntil==='function')ctx.waitUntil(cache.put(key,Response.json(d,{headers:{'Cache-Control':'max-age=86400'}})));return d;
+ }).catch(fail).finally(()=>livePending.delete(cacheId)));
+ const pending=livePending.get(cacheId);
  if(old&&typeof ctx?.waitUntil==='function'){ctx.waitUntil(pending);return Response.json({...old,checkedAt:now,refreshing:true},{headers})}
  return Response.json({...await pending,checkedAt:now},{headers});
 }

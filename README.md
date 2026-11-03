@@ -17,7 +17,7 @@ Anläggningstabeller och reaktorproduktionens periodtabell visar kapacitetsfakto
 
 Metod & data har en urvalssammanställning som påverkas av kraftslag, period, anläggning och (för UMM) stopptyp. Databasens totala omfattning och definitionerna nedanför är uttryckligen globala. Filtren visar därför en faktisk förändring utan att källdokumentationen försvinner.
 
-Livelägets karta visar dagen före-pris för aktuellt intervall per elområde och Svenska kraftnäts senast publicerade fysiska flöden med riktningspilar och MW. Välj ett område i kartan eller listan för att se bara dess förbindelser. Priser och flöden har separata tidsstämplar. Landkonturerna kommer från Natural Earth; elområdesgränser och anslutningspunkter är schematiska, vilket anges i vyn. Tabellen ger samma flödesvärden i läsbar form. `test-live-map.mjs` täcker prisintervall, saknade/negativa/nollvärden, urval, riktning och äldre värden.
+Livelägets karta visar dagen före-pris för aktuellt intervall per elområde och Svenska kraftnäts senast publicerade fysiska flöden med riktningspilar och MW. Välj ett område i kartan eller listan för att se bara dess förbindelser. Priser och flöden har separata tidsstämplar. Kartan använder 17 geografiska elområdespolygoner från entsoe-py (MIT), med NVE/Nätområden/Natural Earth som ursprung. Samma Lambertprojektion och skala används för alla områden. Priser visas direkt i områdena, inklusive NO1–NO5, DK1–DK2, Finland, Baltikum, Polen och Tyskland/Luxemburg. Klick filtrerar livelägets produktion, förbrukning, mix, flöden och svenska driftbesked. Områdesdata hämtas och cachas separat; saknade områdesvärden ersätts inte med landssiffror. Utlandsflöden omfattar bara anslutningar inom kartutsnittet. Tabellen ger samma flödesvärden i läsbar form. `test-live-map.mjs` täcker prisintervall, saknade/negativa/nollvärden, urval, riktning och äldre värden.
 
 ## Kör lokalt
 
@@ -127,3 +127,11 @@ schemalagd insamling och ska inte dateras om utan ny hämtning. Rutinuppdatering
 sker via API:erna; permanent historikinsamling och återspelning återstår som en
 separat utbyggnad. Kör `node scripts/test-live.mjs` för parser-, tids-,
 täcknings-, cache- och felhanteringstester och bygg därefter Worker-artefakten.
+
+### Geografisk karta och områdesdata
+
+`python3 scripts/generate-map.py` bygger de geografiska SVG-banorna från versionshanterade GeoJSON-filer i `data/geography/`. Licens och källbeskrivning ligger tillsammans med dem. Både områdesytor och prisetiketter kan väljas med mus eller tangentbord. Kartan är nordvänd med gemensam Lambert konform konisk projektion (standardparalleller 54°/67°N); bredd/höjd sträcks inte var för sig. Gränserna är förenklade och avsedda för översikt, inte adressökning.
+
+`/api/live/system?area=SE1` och `/api/live/flows?area=NO1` accepterar bara de 17 fördefinierade områdena i `web/live-zones.mjs`. Svenskt flöde kommer från Svenska kraftnät; utländska områdesflöden från ENTSO-E A11, framriktning minus bakriktning i ett gemensamt avslutat intervall. Inget nettovärde bekräftas om urvalets förbindelser saknar ett gemensamt komplett intervall. För utländska områden ingår endast förbindelser inom kartutsnittet. Områdesurvalets reaktorregister och incidenthistorik omfattar fortfarande Sverige; tomt utlandsunderlag märks uttryckligen.
+
+Prisförfrågningar använder dagligt kontrakt A01. DE/LU avgränsas dessutom till SDAC-sekvens 1, enligt entsoe-py; parallella lokala auktioner blandas inte med huvudauktionen. Prisförfrågningar har begränsad samtidighet för att undvika onödiga källtimeouter. `test-live-scope.mjs` verifierar cacheisolering, områdesurval, nettning av riktade flöden, saknad data, geografisk orientering och åtskilda prisauktioner.

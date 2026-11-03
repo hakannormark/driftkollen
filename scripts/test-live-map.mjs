@@ -6,7 +6,7 @@ assert.equal(m.areas[0].price,-10);assert.equal(m.areas[1].price,0);assert.equal
 assert.notEqual(m.areas[0].color,m.areas[2].color);
 const html=renderLiveMap(prices,flows,{now,area:'SE1'});
 assert(html.includes('FI → SE1'));assert(html.includes('SE2 → SE1'));assert(!html.includes('SE3 → SE4'));assert(html.includes('0 MW'));assert(html.includes('saknade')||html.includes('Saknade'));
-assert(html.includes('Schematisk områdesindelning'));assert(html.includes('EUR/MWh'));
+assert(html.includes('Lambert konform'));assert.equal(m.areas.length,17);assert(html.includes('data-map-area="NO5"'));assert(html.includes('data-map-area="DK2"'));assert(html.includes('EUR/MWh'));
 for(const h of [html,renderLiveMap(undefined,undefined,{now})]){assert(!h.includes('NaN'));assert(!h.includes('undefined'));assert(!h.includes('Infinity'));}
 assert(renderLiveMap(prices,flows,{now:20000}).includes('äldre än 2 timmar'));
 console.log('Live map: time-aligned prices, negative/zero/missing values, directed area selection and stale flow labels passed.');
