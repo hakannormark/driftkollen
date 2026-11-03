@@ -1,48 +1,67 @@
-# Drift med GitHub Free och Cloudflare
+# Automatisk insamling utan R2 eller betalningsuppgifter
 
-Plan, kontrollerad mot leverantörernas dokumentation 2026-11-03. Ingen migrering eller schemalagd insamling aktiveras av detta dokument.
+Användaren valde 2026-11-03 en lösning utan R2. R2 har inte aktiverats. Den tidigare planen med R2 har ersatts av D1 + Workers KV i användarens befintliga Cloudflare-konto. Ingen betalplan har aktiverats av denna implementation.
 
-## Rekommenderad lösning
+## Arkitektur
 
-Cloudflare för webbsida/API och lagring, GitHub Actions på Linux för tyngre importer och historiska omräkningar. Gratis drift är rimlig för en mindre publik eller privat tjänst om CPU, anrop och lagring mäts och begränsas. Det är ingen garanti om obegränsad kostnadsfri drift.
+- **Nuvarande privata Sites-sajt:** webbsida, analyser, besöksuppdateringar och ett serveranrop till datatjänsten. Åtkomsten för besökare bevaras.
+- **Cloudflare Worker `driftkollen-data`:** separat API för maskiner. Alla vägar kräver en läs- eller skrivhemlighet; inga publika data-/skrivvägar öppnas. Ingen Cloudflare-administrationstoken ges till importjobben.
+- **D1 `driftkollen`:** aktiv datautgåva, tidigare utgåvor, körstatus, källstatus, händelseindex, nya versionsrättningar, objektstorlekar och skrivbudget.
+- **Workers KV `driftkollen-data`:** komprimerade källsvar, normaliserade arkivdelar och de sju senaste materialiserade läskopiorna.
+- **Privat GitHub-repo:** källkod, SQL-migreringar och schemalagda Linuxjobb. Importerade driftdata skrivs till Cloudflare, inte som återkommande Git-commits eller kortlivade Actions-artifacts.
 
-| Del | Tjänst | Gratisutrymme enligt dokumentation |
-| --- | --- | --- |
-| HTML, CSS, JS och färdigberäknade filer | Workers Static Assets, alternativt Pages | Statiska asset-anrop gratis och obegränsade. Worker-anrop räknas separat. |
-| Tunt API och eventuell lätt insamlare | Workers Free | 100 000 anrop/dygn, 10 ms CPU per HTTP-anrop. |
-| Frågbara händelser, versionsindex, dygnsaggregat, körstatus | D1 Free | 5 miljoner lästa rader/dygn, 100 000 skrivna rader/dygn, 5 GB totalt men högst 500 MB per databas. Index påverkar skrivkvoten. |
-| Komprimerade råsvar och publicerade datautgåvor | R2 Standard | 10 GB-månad, 1 miljon Class A-operationer och 10 miljoner Class B-operationer/månad. Ingen egressavgift. Överutnyttjande kan debiteras. |
-| Pythonimporter, kontroller, rättningar | GitHub Actions, privat repo | GitHub Free inkluderar enligt aktuell dokumentation 12 USD beräkningsutrymme/månad, delat med annan berättigad användning. Standard Linux 2-core kostar 0,006 USD/minut, motsvarande 2 000 minuter om hela utrymmet används enbart där. |
+Sajten behöver inte byggas om eller publiceras när nya data kommer. `/api/snapshot` hämtar den godkända datautgåvan på servern. Den egna datatjänsten levererar gzip som binär fil med en separat formatmarkering; Sites-servern avkodar till verklig JSON före svaret till webbläsaren. Därmed återinförs inte felet med gzip-byte som tolkas som JSON. En senast godkänd servercache används vid fel; utan den finns den daterade inbäddade reservhistoriken.
 
-GitHub Actions-körningar med standardrunners i publika repos är gratis oberoende av detta utrymme. Repot ska ändå vara privat enligt användarens önskemål. GitHub räknar upp varje jobb till hela minuter. GitHub Actions artifacts/cache ska inte vara permanent databackup eller primär datalagring.
+## Hämtningar
 
-## Anpassning av nuvarande implementation
+`collect.yml` innehåller både manuell körning och aktiverade scheman, efter lyckade molnkörningar för UMM, produktion och live. UMM + live körs varje timme vid minut 17 UTC. Produktionshistorik körs kl. 03.43 UTC måndag–lördag; söndagens körning samma tid gör även full UMM-kontroll, en äldre produktionsmånad och arkivets återställningstest. Den faktiska workflowfilen är auktoritativ för tidpunkterna. GitHub kör cron i UTC; svenska klockslag flyttas vid sommartid. Scheman kan försenas eller utebli. De är inte en garanti för exakt minutleverans.
 
-Nuvarande Sites-publicering körs via Sites och använder en Worker med inbäddad komprimerad historik. Den är inte redan driftsatt i användarens eget Cloudflare-konto. Nuvarande privata åtkomst och serverhemligheter följer inte automatiskt med vid en migrering.
+- UMM hämtas med överlapp och paginering. Händelser och versioner ersätts inte av ett trunkerat senastefönster. Ändrat innehåll inom samma version bevaras som separat rättning.
+- eSett hämtas igen för senaste 33 dagar. Hela svenska kalenderdygn används, inklusive korrekt UTC-gräns vid sommartid.
+- ENTSO-E A73 hämtas per UTC-dygn med överlapp på båda sidor av de svenska kalenderdygn som ersätts. Saknad data är inte noll. Försämrad täckning av tidigare kompletta dygn stoppar den produktionsutgåvan.
+- Veckokontrollen återläser hela den paginerbara UMM-historiken och en roterande äldre produktionsmånad. Detta är inte en full omhämtning av alla produktionsår varje vecka.
+- Livelägets svenska systemdata, områdespriser, svenska flöden, solmodell och operatörsvärden hämtas och sparas även utan besök. Ett besök kan fortfarande hämta färskare värden enligt befintliga separata cachetider. Insamlingens intervall ska inte förväxlas med källans kvartsvärden eller garanterad realtid.
+- PRIS och installerad soleffekt förblir daterade, granskade register. De antas inte uppdaterade bara för att ett annat jobb lyckades.
 
-För Workers Free behöver vi separera statiska filer och färdiga datafiler från API-koden. Stora JSON-snapshots ska inte dekomprimeras eller räknas om för varje anrop inom gränsen 10 ms. Pythonimporterna ska köras i Actions; API:t gör små indexerade frågor eller returnerar färdiga JSON-filer. Behåll korrekt Content-Type och svarskropp: tidigare gzip/JSON-fel får inte återinföras. Mät CPU även för livesvarens XML-tolkning innan en gratisdrift utlovas.
+Väder hämtas av GitHub-jobbet och beräknas med samma solmodell som sajten. Detta ger en oberoende serverväg när värdplattformens gemensamma utgående IP når väderleverantörens anropsgräns. Webbläsarens tidigare reservväg finns kvar vid behov.
 
-## Tre leveranser
+## Validering, historik och återställning
 
-1. **Beständig lagring och manuell hämtning:** skapa D1-schema, R2-råarkiv och en manuell Actions-körning. Importera befintlig historik i omgångar inom D1:s skrivkvot. Spara rådata med hash, källans publiceringstid och egen hämtningstid. Samma råsvar återanvänds; rättade svar blir nya bevarade revisioner. Validera datautgåvan innan aktiv pekare byts. Behåll förra utgåvan som reserv. Verifiera att sajten ger samma resultat för oförändrade data.
-2. **Schemaläggning:** börja med UMM varje timme och produktion en gång per dygn. Kontrollera senaste 30 dagar igen för rättningar och rotera äldre historik veckovis. PRIS och effektregister kontrolleras separat. Live hämtas från delad cache vid besök; insamling när sidan är stängd kan läggas i en lätt, uppdelad Cloudflare-insamlare om mätt CPU ryms. Actions ska inte startas varje minut för liveläget.
-3. **Rättningar och övervakning:** spara revisionsdifferenser, senaste lyckade körning per källa, täckningsgräns och felorsak utan hemligheter. Sajtens källstatus visar mättid och hämtningstid. Kontrollera återställning från backup och behåll föregående godkända utgåva vid källfel eller kvalitetsfel.
+1. Källsvar sparas komprimerat med kontrollsumma. ENTSO-E-token eller kompletta autentiserade käll-URL:er får aldrig skrivas i arkiv eller loggar.
+2. Nya data förenas med godkänd historik. Versionsluckor, verkliga nollor, negativa mätvärden och tidigare kvalitetsmarkeringar behåller sina betydelser.
+3. Datautgåvan valideras. Tomt svar eller tappade tidigare versioner får inte ersätta hela historiken.
+4. Oförändrade arkivdelar återanvänds. UMM delas i stabila ID-grupper, produktionsdygn per år och anläggningsproduktion per anläggning. Metadata och ordning sparas så att samma datautgåva kan återskapas exakt.
+5. D1 byter aktiv pekare med jämför-och-byt-kontroll. Samtidiga eller försenade skrivare får inte skriva över en nyare utgåva.
+6. Det publicerade objektet läses tillbaka och jämförs innan körningen rapporteras lyckad. KV är eventualkonsistent: kort överföringsfördröjning hanteras med omförsök och föregående utgåva.
+7. Bara äldre materialiserade helkopior rensas. Råsvar, rättningar, arkivdelar och utgåvornas rekonstruktionsmanifest raderas inte av rensningen.
 
-Actions-scheman kan försenas eller utebli vid belastning. Välj tider bortom hel timme och använd körstatus med detektion av utebliven uppdatering. En tidsplan i ett dokument ersätter inte ett konfigurerat schema.
+`python3 scripts/collect.py verify-backup` gör en oberoende rekonstruktion från arkivdelarna och jämför med aktiv helkopia. Gamla normaliserade A73-cachefiler har bevarats som just normaliserat äldre underlag; de beskrivs inte som ursprunglig XML. Startsnapshotens två redan befintliga bakvända UMM-perioder bevaras oförändrade. Befintliga analyser utesluter sådana perioder; nya ogiltiga perioder stoppar en ny utgåva.
 
-## Kapacitets- och kostnadsbudget
+## Gratisutrymme och gränser
 
-Ett exempel, inte en mätning: 720 timjobb à en minut och 30 dygnsjobb à tio minuter ger 1 020 Linuxminuter/månad, cirka 6,12 USD av inkluderat beräkningsutrymme. Första historikimporten och övriga repos använder också utrymme. Mät jobbens verkliga körtid och ändra frekvens/omfattning efter det.
+Workers KV Free omfattar enligt aktuell dokumentation 1 GB lagring, 100 000 läsningar och 1 000 skrivningar per dygn. Gränserna delas med annan användning i kontot. Implementationen stoppar nya arkivobjekt vid **800 MB** och reserverar högst **700 nya KV-skrivningar per UTC-dygn**. Under den initiala migrationsdagen 2026-11-03 är den interna skrivgränsen tillfälligt 850, fortfarande under plattformens 1 000; från nästa UTC-dygn gäller 700. En misslyckad reserverad skrivning räknas konservativt. Det lämnar marginal och aktiverar inte överdebitering eller en betalplan. Plattformens egna gratisgränser kan också stoppa körningar.
 
-D1 bör innehålla dygnsaggregat och index, medan detaljerade kvartsvärden och råsvar partitioneras och komprimeras i R2. Skriv bara ändrade värden, räkna indexskrivningar och undvik full tabellskanning på varje sidvisning. Sätt interna gränser för antal omhämtade dygn, R2-tillväxt och loggvolym. För bevarad revisionshistorik måste lagringsutrymme planeras; radera inte gamla rättningar tyst för att hålla en budget.
+Arkivets storlek och källornas senaste lyckade uppdatering visas i Metod & data. Lagringen är inte obegränsad; när gränsen närmar sig krävs ett uttryckligt val om en annan arkivlösning eller bevarandepolicy. Historiska rättningar raderas inte tyst för att hålla budgeten. Aktuella data och senaste godkända utgåva kan fortsätta läsas när nya importer har stoppats.
 
-GitHub har budgetinställning som kan stoppa ytterligare användning. R2:s gratisnivå är en inkluderad kvot, inte ett generellt löfte om ett hårt kostnadstak. En kostnadsvarning är inte en spärr. Aktivering och betalningskrav kontrolleras i kontot innan tjänster provisioneras.
+GitHub-jobbens verkliga körtider och annan kontoanvändning måste följas. Ett privat repo har en begränsad inkluderad Actions-budget, inte obegränsad gratis beräkning. Fel och uteblivna uppdateringar syns i källstatus och Actions körhistorik. Inga automatiska uppgraderingar eller inköp görs.
 
-## Officiella källor
+## Filer och drift
 
+- `cloudflare/wrangler.jsonc`: exakta resurs-ID:n, Worker och bindningar. Inga hemligheter.
+- `cloudflare/migrations/`: append-only SQL-migreringar för användarens datatjänst.
+- `cloudflare/data-worker.mjs`: autentiserat läs-/skriv-API, utgåvor och kvoter.
+- `scripts/collect.py`, `scripts/collector.py`: historikimport, normalisering, arkivering och verifiering.
+- `scripts/collect-live.mjs`: oberoende insamling av livelägets data.
+- `.github/workflows/collect.yml`: manuell och schemalagd molnkörning, med läsbehörighet till repot.
+- `worker/data-service.mjs`: privat Sites-brygga med enbart läsbehörighet.
+
+GitHub Secrets: `ENTSOE_TOKEN`, `DRIFT_WRITE_TOKEN`. GitHub variable: `DRIFT_DATA_URL`. Cloudflare Worker Secrets: `READ_TOKEN`, `WRITE_TOKEN`. Sites runtime: `DRIFT_DATA_URL`, `DRIFT_READ_TOKEN`, befintlig `ENTSOE_TOKEN`. Värdena finns aldrig i versionshanterade filer. Databasen/KV ligger i användarens konto; `.openai/hosting.json` fortsätter identifiera den separata privata Sites-publiceringen och deklarerar inte dessa externa bindningar.
+
+## Officiella referenser
+
+- [Workers KV Free och begränsningar](https://developers.cloudflare.com/kv/platform/pricing/)
+- [KV-konsistens](https://developers.cloudflare.com/kv/concepts/how-kv-works/)
+- [D1 begränsningar](https://developers.cloudflare.com/d1/platform/limits/)
 - [Workers priser och CPU](https://developers.cloudflare.com/workers/platform/pricing/)
-- [Static Assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)
-- [D1 priser](https://developers.cloudflare.com/d1/platform/pricing/) och [databasgränser](https://developers.cloudflare.com/d1/platform/limits/)
-- [R2 Standard gratisnivå](https://developers.cloudflare.com/r2/pricing/)
-- [GitHubs inkluderade användning](https://docs.github.com/en/billing/reference/product-usage-included) och [runnerpriser](https://docs.github.com/en/billing/reference/actions-runner-pricing)
-- [GitHub schemaläggning och begränsningar](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+- [GitHub Actions scheman](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+- [GitHubs inkluderade användning](https://docs.github.com/en/billing/reference/product-usage-included)

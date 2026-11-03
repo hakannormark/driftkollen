@@ -1,6 +1,6 @@
 # Arkitektur och förvaltning
 
-## Flöde i nuvarande version
+## Daterad reservhistorik och byggflöde
 
 ```text
 Nord Pool + eSett + PRIS → import_data.py → prepare_data.py → snapshot.json
@@ -11,7 +11,7 @@ web/* + worker/runtime.mjs + worker/live-data.mjs + JSON  → generate-worker.mj
                                                         → Sites privat publicering
 ```
 
-Webbläsaren gör historisk filtrering/visualisering på snapshoten. Historiska data är daterade importer, inte en automatisk serverdatabas. `/api/live/*` gör fasta serveranrop med separata cachetider. Besöksuppdateringar ändrar inte Git eller grundsnapshoten. `data/live-seed.json` är en daterad reserv vid tom cache/källfel, inte ett aktuellt mätvärde bara för att sidan har laddats om.
+Webbläsaren gör historisk filtrering/visualisering på snapshoten. Den inbäddade historiken är en daterad reserv. Den aktiva historiken hämtas från den separata D1/KV-datatjänsten enligt DRIFTPLAN.md. `/api/live/*` gör fasta serveranrop med separata cachetider. Besöksuppdateringar ändrar inte Git eller grundsnapshoten. `data/live-seed.json` är en daterad reserv vid tom cache/källfel, inte ett aktuellt mätvärde bara för att sidan har laddats om.
 
 ## Viktiga filer
 
@@ -37,4 +37,8 @@ Sites håller en egen källhistorik för publicering. GitHub-repot är en separa
 
 Kör `node scripts/check.mjs` för projektets tester och bygg-/artefaktkontroll. Importtester använder fixtures och befintlig data; inget test ska kräva en publicerad ENTSO-E-token. Tester täcker bland annat gzip/JSON-regression, DST, luckor, överlapp, återstartsprognoser, kapacitetsreferenser och livesvar.
 
-Återställ publicering genom att publicera en tidigare verifierad version med samma privata åtkomst. Felaktiga källsvar ska inte ersätta en godkänd datautgåva med tomma eller påhittade värden. D1/R2-backup och återställningsövning hör till den planerade serverinsamlingen; de finns inte aktiverade ännu.
+Återställ publicering genom att publicera en tidigare verifierad version med samma privata åtkomst. Felaktiga källsvar ska inte ersätta en godkänd datautgåva med tomma eller påhittade värden. D1/KV-datatjänsten har beständig arkivering, validerade datautgåvor och oberoende rekonstruktionstest. R2 används inte.
+
+## Separat insamling i användarens Cloudflare-konto
+
+Se [DRIFTPLAN.md](DRIFTPLAN.md) för aktiv D1/KV-arkitektur och begränsningar. GitHub Actions skriver till datatjänsten med en särskild skrivhemlighet. Sites har en separat läshemlighet. Rutinuppdateringar byter databasens utgåvepekare och kräver inte en ny Site-publicering. `/api/collection-status` redovisar senaste kontroll, senaste lyckade hämtning, täckning och arkivstorlek. Workers KV kan ha överföringsfördröjning; tidigare utgåva är reserv under tiden. Stora importer och XML-tolkning för bakgrundshämtningen körs i GitHub, medan Cloudflare-API:t gör begränsade metadataoperationer och binära läsningar.

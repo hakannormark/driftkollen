@@ -1,7 +1,7 @@
 const DATA_SERVICE_ORIGIN='https://driftkollen-data.hakan-normark.workers.dev';
 async function dataServiceRead(path,env){
  if(env?.DRIFT_DATA_URL!==DATA_SERVICE_ORIGIN||!env?.DRIFT_READ_TOKEN)return null;
- const response=await fetch(DATA_SERVICE_ORIGIN+path,{headers:{Authorization:'Bearer '+env.DRIFT_READ_TOKEN},redirect:'manual',signal:AbortSignal.timeout(15000)});
+ const response=await fetch(DATA_SERVICE_ORIGIN+path,{headers:{Authorization:'Bearer '+env.DRIFT_READ_TOKEN,'User-Agent':'Driftkollen/1.0'},redirect:'manual',signal:AbortSignal.timeout(15000)});
  if(!response.ok)throw Error('persistent_data_unavailable');return response;
 }
 export async function persistentSnapshot(env,request,ctx){

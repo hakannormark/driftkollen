@@ -1,5 +1,5 @@
 import copy,datetime as dt,json,pathlib,unittest
-from collector import merge_umm,merge_esett,merge_units,validate,fingerprint,UTC
+from collector import merge_umm,merge_esett,merge_units,validate,fingerprint,UTC,esett_time
 
 class CollectorTests(unittest.TestCase):
     def setUp(self):
@@ -15,6 +15,19 @@ class CollectorTests(unittest.TestCase):
         before=fingerprint(self.snapshot);merge_umm(self.snapshot,[self.message]);self.assertEqual(before,fingerprint(self.snapshot))
     def test_esett_missing_not_zero(self):
         with self.assertRaisesRegex(ValueError,'no_complete_days'):merge_esett(self.snapshot,[{'timestamp':'2026-11-01','total':100}],dt.date(2026,11,3))
+    def test_esett_required_timestamp_format_and_dst(self):
+        self.assertEqual(esett_time(dt.date(2026,10,25)),'2026-10-24T22:00:00.000Z')
+        self.assertEqual(esett_time(dt.date(2026,10,26)),'2026-10-25T23:00:00.000Z')
+        self.assertEqual(esett_time(dt.date(2026,11,3)),'2026-11-02T23:00:00.000Z')
+    def test_transient_transport_failure_retries_without_logging_source_url(self):
+        from unittest.mock import patch,MagicMock
+        from http.client import RemoteDisconnected
+        from collect import http
+        response=MagicMock();response.__enter__.return_value.read.return_value=b'{}'
+        opener=MagicMock();opener.open.side_effect=[RemoteDisconnected('disconnected'),response]
+        with patch('collect.urllib.request.build_opener',return_value=opener),patch('collect.time.sleep'):
+            self.assertEqual(http('https://example.test/source'),b'{}')
+        self.assertEqual(opener.open.call_count,2)
     def test_units_do_not_overwrite_unbracketed_days(self):
         a=int(dt.datetime(2026,11,1,tzinfo=UTC).timestamp());old={'meta':{},'units':[{'id':'plant','name':'Plant','expectedGenerators':1,'generators':{'gen':'G'},'days':[[a,100,24,1]]}]}
         new=copy.deepcopy(old);new['units'][0]['days'][0][1]=200

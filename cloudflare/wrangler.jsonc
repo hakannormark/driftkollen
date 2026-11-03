@@ -7,6 +7,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "observability": {"enabled": true},
+  "vars": {"INITIAL_IMPORT_DAY":"2026-11-03"},
   "d1_databases": [{"binding":"DB","database_name":"driftkollen","database_id":"496a33b5-4ab7-4037-a567-edb4bcd5db98","migrations_dir":"migrations"}],
   "kv_namespaces": [{"binding":"ARCHIVE","id":"14f7c67fa6cd4e47b4a45b3874168331"}]
 }

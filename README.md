@@ -9,7 +9,7 @@ Svenskt analysverktyg för historiska produktionsbegränsningar, ändrade slutti
 - [Förslag efter granskning av kärnkrafts- och havsvindspresentationerna](docs/PRESENTATIONSFORSLAG.md)
 - [Källor och kartunderlag](docs/SOURCES.md)
 
-Samlad kontroll: `npm test` eller `node scripts/check.mjs`. Ingen schemalagd insamling eller migrering aktiveras av en GitHub-push. Befintlig Sites-publicering är privat.
+Samlad kontroll: `npm test` eller `node scripts/check.mjs`. Beständig insamling använder D1 och Workers KV i det egna Cloudflare-kontot; R2 används inte. GitHub Actions kör importerna enligt workflowfilen. Befintlig Sites-publicering är privat och läser senaste godkända datautgåva utan ompublicering. Se driftplanen för faktiska gränser och scheman.
 
 ## Kapacitetsfaktor, metodfilter och elkarta
 
@@ -80,7 +80,7 @@ Generatorer kopplas med exakta EIC-relationer från UMM och A73, aldrig med namn
 - eSett visar uppmätt produktion nationellt per kraftslag; anläggningsvyn använder separat ENTSO-E-underlag. En ofullständigt täckt månads stapel är summan av täckta dygn, inte en uppskattad hel månads produktion.
 - PRIS ger officiell kapacitetsfaktor över reaktorernas livstid t.o.m. 2025. Fast referenseffekt i produktionsvyn är en tydligt märkt referensberäkning, inte en historiskt effektjusterad kapacitetsfaktor.
 - Äldre migreringar, rapporteringströsklar och versionsluckor gör att databasen inte kan garantera alla faktiska svenska störningar.
-- Ingen schemalagd insamling pågår när sidan är stängd. Uppdatera-knappen hämtar ett begränsat senastefönster och varnar om det kan finnas fler versioner än svaret. Besöksuppdateringar ligger i sidans minne. Grundsnapshoten ändras vid ny import/utgåva.
+- Serverinsamling kan uppdatera den beständiga historiken även när sidan är stängd; aktuell källstatus visas i sajten. Uppdatera-knappen hämtar ett begränsat senastefönster och varnar om det kan finnas fler versioner än svaret. Besöksuppdateringar ligger i sidans minne. Grundsnapshoten ändras vid ny import/utgåva.
 
 ## Publicering
 
@@ -122,10 +122,8 @@ publicerade kraftslag; nationellt nettoflöde kräver samtliga konfigurerade
 förbindelser i samma period. Frekvensvärden med oförenliga tidsuppgifter döljs.
 
 `data/live-seed.json` är en daterad startkopia från verifierade källanrop.
-Den används om serverns cache är tom och som reserv vid källfel. Den är ingen
-schemalagd insamling och ska inte dateras om utan ny hämtning. Rutinuppdateringar
-sker via API:erna; permanent historikinsamling och återspelning återstår som en
-separat utbyggnad. Kör `node scripts/test-live.mjs` för parser-, tids-,
+Den används om serverns cache är tom och som reserv vid källfel. Den är en daterad reserv och ska inte dateras om utan ny hämtning. Rutinuppdateringar
+sker via API:erna; bakgrundsinsamlade svar och historik lagras separat i D1/KV enligt driftplanen. Kör `node scripts/test-live.mjs` för parser-, tids-,
 täcknings-, cache- och felhanteringstester och bygg därefter Worker-artefakten.
 
 ### Geografisk karta och områdesdata

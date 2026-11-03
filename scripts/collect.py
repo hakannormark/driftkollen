@@ -9,7 +9,7 @@ import concurrent.futures
 import copy
 import datetime as dt
 import gzip
-import http.client
+from http.client import HTTPException
 import threading
 import traceback
 import hashlib
@@ -25,7 +25,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from collector import UTC,SE,encoded,fingerprint,iso_now,merge_umm,merge_esett,merge_units,update_meta,validate,chain_index
+from collector import UTC,SE,encoded,fingerprint,iso_now,esett_time,merge_umm,merge_esett,merge_units,update_meta,validate,chain_index
 import import_entsoe as entsoe
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -45,7 +45,7 @@ def http(url,*,data=None,method=None,headers=None,limit=25000000):
         except urllib.error.HTTPError as e:
             if e.code in (429,500,502,503,504) and attempt<2:time.sleep(2**(attempt+1));continue
             raise SafeError('http_'+str(e.code)) from None
-        except (urllib.error.URLError,TimeoutError,http.client.HTTPException,OSError):
+        except (urllib.error.URLError,TimeoutError,HTTPException,OSError):
             if attempt==2:raise SafeError('network_unavailable') from None
             time.sleep(2**attempt)
     raise SafeError('request_failed')
@@ -133,7 +133,7 @@ def collect_production(backend,snapshot,*,audit=False):
     esett=[]
     for left,right in windows:
         if right<dt.date(2022,1,1):continue
-        args={'mba':AREAS,'resolution':'day','start':dt.datetime.combine(max(left,dt.date(2022,1,1)),dt.time(),SE).astimezone(UTC).isoformat(timespec='milliseconds').replace('+00:00','Z'),'end':dt.datetime.combine(right,dt.time(),SE).astimezone(UTC).isoformat(timespec='milliseconds').replace('+00:00','Z')}
+        args={'mba':AREAS,'resolution':'day','start':esett_time(max(left,dt.date(2022,1,1))),'end':esett_time(right)}
         payload=upstream('https://api.opendata.esett.com/EXP16/Aggregate',args);backend.archive(payload);esett+=json.loads(payload)
     result=merge_esett(snapshot,esett,today)
     token=os.environ.get('ENTSOE_TOKEN','').strip()

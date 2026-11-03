@@ -7,8 +7,12 @@ on:
         required: true
         default: umm
         type: choice
-        options: [umm, production, audit, live, verify-backup]
-# Schedules are enabled after the first cloud run has been verified.
+        options: [hourly, umm, production, audit, live, verify-backup]
+  schedule:
+    - cron: '17 * * * *'
+    - cron: '43 3 * * 1-6'
+    - cron: '43 3 * * 0'
+# UTC schedules, enabled after successful unattended UMM, production and live runs.
 permissions:
   contents: read
 concurrency:
@@ -32,10 +36,19 @@ jobs:
           node-version: '22'
       - name: Collect, archive, validate and publish
         env:
-          COLLECTION_KIND: ${{ inputs.kind }}
+          COLLECTION_KIND: ${{ inputs.kind || (github.event.schedule == '17 * * * *' && 'hourly' || github.event.schedule == '43 3 * * 0' && 'audit' || 'production') }}
         run: |
-          if [ "$COLLECTION_KIND" = "live" ]; then
-            node scripts/collect-live.mjs
-          else
-            python3 scripts/collect.py "$COLLECTION_KIND"
-          fi
+          case "$COLLECTION_KIND" in
+            hourly)
+              status=0
+              python3 scripts/collect.py umm || status=1
+              node scripts/collect-live.mjs || status=1
+              exit "$status"
+              ;;
+            audit)
+              python3 scripts/collect.py audit
+              python3 scripts/collect.py verify-backup
+              ;;
+            live) node scripts/collect-live.mjs ;;
+            *) python3 scripts/collect.py "$COLLECTION_KIND" ;;
+          esac

@@ -18,6 +18,8 @@ def stamp(value):
     return int(dt.datetime.fromisoformat(value.replace('Z','+00:00')).timestamp())
 def iso_now():
     return dt.datetime.now(UTC).isoformat()
+def esett_time(day):
+    return dt.datetime.combine(day,dt.time(),SE).astimezone(UTC).isoformat(timespec='milliseconds').replace('+00:00','Z')
 
 def merge_umm(snapshot, messages):
     result=copy.deepcopy(snapshot)
