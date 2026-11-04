@@ -8,6 +8,8 @@ Svenskt analysverktyg för historiska produktionsbegränsningar, ändrade slutti
 - [Driftplan med GitHub Free och Cloudflare](docs/DRIFTPLAN.md)
 - [Förslag efter granskning av kärnkrafts- och havsvindspresentationerna](docs/PRESENTATIONSFORSLAG.md)
 - [Källor och kartunderlag](docs/SOURCES.md)
+- [Plan för egen Cloudflare-drift](docs/CLOUDFLARE-FLYTT.md)
+- [Sparade förbättringar av solmodellen · parkerade](docs/SOLMODELL-BACKLOG.md)
 
 Samlad kontroll: `npm test` eller `node scripts/check.mjs`. Beständig insamling använder D1 och Workers KV i det egna Cloudflare-kontot; R2 används inte. GitHub Actions kör importerna enligt workflowfilen. Befintlig Sites-publicering är privat och läser senaste godkända datautgåva utan ompublicering. Se driftplanen för faktiska gränser och scheman.
 
