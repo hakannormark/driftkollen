@@ -9,6 +9,7 @@ const time=s=>Number.isFinite(s)?new Intl.DateTimeFormat('sv-SE',{timeZone:'Euro
 const date=s=>Number.isFinite(s)?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(s*1000)):'—';
 const names={solar:'Egenanvänd solel · modell',system:'Produktion och förbrukning',flows:'Fysiska flöden',prices:'Elområdespriser',frequency:'Nätfrekvens',outages:'Driftmeddelanden',operators:'Effekt per reaktor'};
 const palette={B14:'#236956',B11:'#568db4',B12:'#9abfd5',B16:'#d6ad5a',B18:'#82ac74',B19:'#b4c998',B04:'#a58a77',B17:'#a68fba',B01:'#847ca8',B20:'#9ca5a1'};
+export {palette as PRODUCTION_COLORS};
 const box=(title,sub,body,controls='')=>`<section class="panel"><div class="panel-head"><div><h2>${title}</h2><p class="subtitle">${sub}</p></div>${controls}</div>${body}</section>`;
 const empty=(text)=>`<div class="live-empty">${/Hämtar|Väntar/.test(text)?spinner(text):text}</div>`;
 function age(s,now){if(!Number.isFinite(s))return 'Tid saknas';const m=Math.max(0,Math.round((now-s)/60));return m<1?'mindre än 1 min sedan':m<60?m+' min sedan':num(m/60,1)+' timmar sedan'}

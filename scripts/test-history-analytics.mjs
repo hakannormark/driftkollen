@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {compileHistory,selectedSeries,episodes,pearson,peakHours,renderHourlyAnalysis,historicalMap} from '../web/history-analytics.mjs';
+import {compileHistory,selectedSeries,episodes,pearson,peakHours,renderHourlyAnalysis,historicalMap,focusPeriod,hourProductionChart,analysisTabs} from '../web/history-analytics.mjs';
 import {reactorResults,lossDominance,forecastCalendar} from '../web/reactor-results.mjs';
 import {HistoryController} from '../web/history-controller.mjs';
 import fs from 'node:fs';
@@ -17,6 +17,18 @@ assert.equal(selectedSeries(history,f)[2].value,null);assert.equal(selectedSerie
 const rows=[0,1,3,4].map((h,i)=>({start:start+h*3600,end:start+(h+1)*3600,value:0,reference:100}));assert.deepEqual(episodes(rows,.2).map(e=>e.hours),[2,2],'Missing hours split low-output episodes');assert.equal(episodes(rows,.2,{basis:'peak'}).length,0,'Zero observed peak cannot define a ratio');
 assert.equal(pearson([[1,1],[2,2],[3,3]]),1);assert.equal(pearson([[1,3],[2,2],[3,1]]),-1);assert.equal(pearson([[1,1],[1,2],[1,3]]),null);
 assert.equal(peakHours(history.areas.all,'one')[0].start,start);
+const hourOptions={from:start,to:start+3600,area:'all'},hour=focusPeriod(history,{},[],f,hourOptions);
+assert(hour.includes('hour-production-chart'),'An exact hour gets a visible production bar chart, not a one-point line');
+assert(hour.includes('data-fuel="B14"'));assert(hour.includes('data-fuel="B19"'),'The hourly mix provides the other fuels as context for the selected nuclear series');
+assert(hour.includes('data-fuel="B18"'));assert(hour.includes('Saknas'),'Unavailable offshore observations remain unknown');
+assert(hour.includes('100 MW'));assert(hour.includes('10 MW'));assert(!hour.includes('analysis-time-chart'));
+assert(focusPeriod(history,{},[],f,{...hourOptions,to:start+7200}).includes('analysis-time-chart'),'Multi-hour period review keeps its time series');
+const zeroHour=hourProductionChart(history,f,{...hourOptions,from:start+3600,to:start+7200});assert(zeroHour.includes('0 MW'),'A measured zero is visibly labelled');
+assert(hourProductionChart(history,f,{...hourOptions,area:'SE1'}).includes('Produktionsdata saknas'),'A missing regional hour never substitutes the national mix');
+const plantHour=hourProductionChart(history,{...f,unit:'plant'},hourOptions);assert(plantHour.includes('Plant'));assert(plantHour.includes('0 MW'));assert(!plantHour.includes('data-fuel="B19"'),'A plant selection uses its measured generation');
+const laterHour=hourProductionChart(history,f,{...hourOptions,from:start+10*3600,to:start+11*3600});assert(laterHour.includes('Ingen annan timme används som ersättning'));
+const negative=structuredClone(history);negative.areas.all[0].values.B10=-25;const negativeChart=hourProductionChart(negative,f,hourOptions);assert.match(negativeChart,/[−-]25 MW/);assert(!negativeChart.includes('width="-'));assert(!negativeChart.includes('NaN'));
+assert(analysisTabs('peak').includes('production-view-tabs'));assert(analysisTabs('peak').includes('class="active" aria-pressed="true">När behövs elen?'));
 const dkPeak=renderHourlyAnalysis(history,{...f,fuel:'wind'},{view:'peak',area:'DK',peak:'one'}),sePeak=renderHourlyAnalysis(history,{...f,fuel:'wind'},{view:'peak',area:'DK',peak:'one',peakBasis:'sweden'});
 assert(dkPeak.includes('2 000'),'Default peak load follows the selected country');assert(sePeak.includes('1 000'),'Swedish peak demand remains an explicit comparison option');assert(dkPeak.includes('Produktion / last i Danmark'));assert(sePeak.includes('Produktion / last i Sverige'));
 const noNuclear=renderHourlyAnalysis(history,{...f,fuel:'nuclear'},{view:'lows',area:'DK'});assert(noNuclear.includes('Produktionsdata saknas'));assert(noNuclear.includes('data-choose-fuel="wind"'));

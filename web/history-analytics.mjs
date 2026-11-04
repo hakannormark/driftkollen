@@ -2,7 +2,7 @@ import {fuelName} from './analytics.mjs';
 import {esc,num,stamp,spinner,analysisPanel,disclosure} from './ui.mjs';
 import {renderLiveMap} from './live-map.mjs';
 import {LIVE_AREA_CONFIG,LIVE_CONNECTIONS} from './live-zones.mjs';
-import {renderHistoricalSystem} from './live-dashboard.mjs';
+import {renderHistoricalSystem,PRODUCTION_COLORS} from './live-dashboard.mjs';
 export const FUEL_LABELS={B01:'Biomassa',B02:'Brunkol',B03:'Kolgas',B04:'Gas',B05:'Stenkol',B06:'Olja',B07:'Oljeskiffer',B08:'Torv',B09:'Geotermi',B10:'Pumpkraft',B11:'Strömkraft',B12:'Magasinsvattenkraft',B13:'Havskraft',B14:'Kärnkraft',B15:'Annan förnybar',B16:'Solkraft',B17:'Avfall',B18:'Havsvind',B19:'Landvind',B20:'Övrigt',B25:'Energilager'};
 export const GROUPS={nuclear:['B14'],hydro:['B10','B11','B12'],wind:['B18','B19'],solar:['B16'],thermal:['B01','B02','B03','B04','B05','B06','B07','B08','B09','B15','B17','B20'],all:[]};
 export const AREA_NAMES={all:'Sverige',DK:'Danmark',...Object.fromEntries(Object.entries(LIVE_AREA_CONFIG).map(([k,v])=>[k,v.name]))};
@@ -54,7 +54,7 @@ function chartLine(rows,{label='MW',duration=false,click=false,continuous=false,
 function table(headers,rows){return `<div class="table-wrap"><table class="analysis-table"><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${headers.length}">Inga träffar i urvalet.</td></tr>`}</tbody></table></div>`;}
 const rangeButton=(a,b,label)=>`<button class="link-button" data-history-from="${a}" data-history-to="${b}">${label}</button>`;
 export const ANALYSIS_VIEWS={production:'Produktion',peak:'När behövs elen?',lows:'Svackor',correlation:'Samvariation',price:'Pris och produktion'};
-export function analysisTabs(active){return `<nav class="analysis-tabs" aria-label="Produktionsanalys">${Object.entries(ANALYSIS_VIEWS).map(([v,label])=>`<button data-analysis-view="${v}" class="${active===v?'active':''}" aria-pressed="${active===v}">${label}</button>`).join('')}</nav>`;}
+export function analysisTabs(active){return `<nav class="analysis-tabs production-view-tabs" aria-label="Produktionsanalys">${Object.entries(ANALYSIS_VIEWS).map(([v,label])=>`<button data-analysis-view="${v}" class="${active===v?'active':''}" aria-pressed="${active===v}">${label}</button>`).join('')}</nav>`;}
 export function renderHourlyAnalysis(history,f,opts={}){
  const {view='peak',area='all',peak='100',peakBasis='area',threshold=.2,basis='peak',comparison='DK',comparisonFuel='B18',lag=0,priceArea=area==='all'?'SE3':area}=opts;
  const series=selectedSeries(history,f,{area}),valid=series.filter(r=>Number.isFinite(r.value)),expected=Math.max(0,Math.floor((Math.min(f.to,f.now)-f.from)/3600));
@@ -154,5 +154,18 @@ export function hourlyProduction(history,f,area){
 
 export function focusPeriod(history,data,events,f,{from,to,area='all',fuel=f.fuel}={}){
  const rows=selectedSeries(history,{...f,from,to},{area,fuel}),es=events.filter(e=>!e.cancelled&&e.start<to&&e.end>from&&(!f.unit||e.unit===f.unit)&&(f.fuel==='all'||e.fuel===f.fuel)&&(area==='all'||e.area===area));
- return `<section id="analysis-focus">${analysisPanel(stamp(from)+' – '+stamp(to),chartLine(rows.map(r=>[r.start,r.value]),{label:'Produktion · MW'})+table(['Driftbesked','Typ','Rapporterat slut','Historik'],es.slice(0,30).map(e=>`<tr><td>${esc(e.name)}</td><td>${e.type===1?'Oplanerat':'Planerat'}</td><td>${stamp(e.end)}</td><td><button class="link-button" data-analysis-event="${esc(e.key)}">Öppna ↗</button></td></tr>`)),`<button id="close-analysis-focus" class="button outline small">Stäng ×</button>`,'Urvalet visar samtidiga meddelanden; ett tidsmässigt sammanträffande fastställer inte orsaken till produktionen. Utländska driftbesked ingår inte i Sveriges UMM-arkiv.')}</section>`;
+ const chart=to-from===3600?hourProductionChart(history,f,{from,to,area,fuel}):chartLine(rows.map(r=>[r.start,r.value]),{label:'Produktion · MW'});
+ return `<section id="analysis-focus">${analysisPanel(stamp(from)+' – '+stamp(to),chart+table(['Driftbesked','Typ','Rapporterat slut','Historik'],es.slice(0,30).map(e=>`<tr><td>${esc(e.name)}</td><td>${e.type===1?'Oplanerat':'Planerat'}</td><td>${stamp(e.end)}</td><td><button class="link-button" data-analysis-event="${esc(e.key)}">Öppna ↗</button></td></tr>`)),`<button id="close-analysis-focus" class="button outline small">Stäng ×</button>`,'Urvalet visar samtidiga meddelanden; ett tidsmässigt sammanträffande fastställer inte orsaken till produktionen. Utländska driftbesked ingår inte i Sveriges UMM-arkiv.')}</section>`;
+}
+
+export function hourProductionChart(history,f,{from,to,area='all',fuel=f.fuel}={}){
+ const row=(history.areas[area]||[]).find(r=>r.start===from&&r.end===to),unit=f.unit?history.units[f.unit]:null;
+ const chosen=GROUPS[fuel]||[fuel],items=f.unit?[{code:'unit',name:unit?.name||f.unit,value:unit?.rows.find(r=>r.start===from&&r.end===to)?.mw??null}]:Object.entries(row?.values||{}).map(([code,value])=>({code,value,name:FUEL_LABELS[code]||code}));
+ const name=f.unit?(unit?.name||f.unit):(AREA_NAMES[area]||area),heading=`<div class="hour-production-heading"><h3>Produktion under timmen · ${esc(name)}</h3><p>Timmedeleffekt i MW${f.unit?'':'. Alla rapporterade kraftslag i området'}.</p></div>`;
+ if(!items.length)return heading+'<div class="analysis-empty">Produktionsdata saknas för just den här timmen. Ingen annan timme används som ersättning.</div>';
+ items.sort((a,b)=>(Number.isFinite(b.value)?b.value:-Infinity)-(Number.isFinite(a.value)?a.value:-Infinity));
+ const w=1000,p={l:200,r:110,t:35,b:40},step=43,h=p.t+p.b+items.length*step,values=items.map(r=>r.value).filter(Number.isFinite),min=Math.min(0,...values),max=Math.max(1,...values),span=max-min,x=v=>p.l+(v-min)/span*(w-p.l-p.r),zero=x(0);
+ const grid=[0,.25,.5,.75,1].map(q=>{const v=min+span*q,at=x(v);return `<line class="gridline" x1="${at}" x2="${at}" y1="${p.t-10}" y2="${h-p.b}"/><text x="${at}" y="${h-14}" text-anchor="middle">${num(v)}</text>`;}).join('');
+ const bars=items.map((r,i)=>{const y=p.t+i*step,known=Number.isFinite(r.value),selected=f.unit||fuel!=='all'&&chosen.includes(r.code),end=known?x(r.value):zero,color=PRODUCTION_COLORS[r.code]||'#9ca5a1';return `<g class="hour-production-row${selected?' selected':''}" data-fuel="${esc(r.code)}"><title>${esc(r.name)}: ${known?num(r.value)+' MW':'uppgift saknas'}${selected?' · vald serie':''}</title><text x="${p.l-16}" y="${y+17}" text-anchor="end">${esc(r.name)}</text>${known?`<rect x="${Math.min(zero,end)}" y="${y}" width="${Math.abs(end-zero)}" height="25" rx="3" fill="${color}"${selected?' stroke="#193e32" stroke-width="2"':''}/>`:''}<text class="hour-production-value" x="${w-p.r+16}" y="${y+17}">${known?num(r.value)+' MW':'Saknas'}</text></g>`;}).join('');
+ return heading+`<div class="chart hour-production-chart"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Produktion per ${f.unit?'anläggning':'kraftslag'} i ${esc(name)} under vald timme, timmedel i MW"><text x="${p.l}" y="16">MW</text>${grid}<line x1="${zero}" x2="${zero}" y1="${p.t-10}" y2="${h-p.b}" stroke="#8a9b8c"/>${bars}</svg></div>`;
 }
