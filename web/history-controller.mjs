@@ -21,9 +21,9 @@ export class HistoryController{
  }
  async eventData(event){
   const from=Math.max(event.start,event.end-7*86400),to=Math.min(Date.now()/1000,event.end+14*86400);
-  if(!this.index){const r=await fetch('/api/history',{cache:'no-store'});if(!r.ok)throw Error();this.index=await r.json();}
+  if(!this.index||Date.now()-this.indexCheckedAt>=300000){const r=await fetch('/api/history',{cache:'no-store'});if(!r.ok)throw Error();this.index=await r.json();this.indexCheckedAt=Date.now();}
   const entries=this.index.months.filter(m=>m.from<to&&m.to>from);
-  const data=await Promise.all(entries.map(async m=>{const old=this.cache.get(m.month);if(old?.fetchedAt===m.fetchedAt)return old.data;const r=await fetch('/api/history?month='+m.month);if(!r.ok)throw Error();const d=await r.json();this.cache.set(m.month,{data:d,fetchedAt:m.fetchedAt});return d;}));
+  const data=await Promise.all(entries.map(async m=>{const old=this.cache.get(m.month);if(old?.fetchedAt===m.fetchedAt)return old.data;const r=await fetch('/api/history?month='+m.month,{cache:'no-cache'});if(!r.ok)throw Error();const d=await r.json();if(d.format!==1||d.month!==m.month)throw Error();this.cache.set(m.month,{data:d,fetchedAt:r.headers.get('X-Drift-Stale')==='1'?'':m.fetchedAt});return d;}));
   return data.flatMap(m=>m.units[event.unit]?.rows||[]).filter(([t])=>t>=from&&t+3600<=to).map(([start,mw])=>({start,end:start+3600,mw}));
  }
  bind(root){
