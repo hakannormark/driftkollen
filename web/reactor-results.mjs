@@ -4,7 +4,7 @@ import {esc,num,stamp,analysisPanel,disclosure} from './ui.mjs';
 
 export function reactorResults(data,{year,metric='factor',unit=''}={}){
  const model=buildReactorProduction(data,{year,mode:'years'});
- model.periods.reverse();const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm'}).format(new Date()),plusDay=d=>new Date(Date.parse(d+'T12:00Z')+86400000).toISOString().slice(0,10);
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm'}).format(new Date()),plusDay=d=>new Date(Date.parse(d+'T12:00Z')+86400000).toISOString().slice(0,10);
  const expected=(c,u,p)=>{const end=u.reactor?.shutdownDate?plusDay(u.reactor.shutdownDate.slice(0,10)):p.to,start=[today,p.from,u.reactor?.commercialDate?.slice(0,10)||p.from].sort().at(-1),future=Math.max(0,(Date.parse((end<p.to?end:p.to)+'T00:00Z')-Date.parse(start+'T00:00Z'))/86400000);return Math.max(0,c.expected-future);};
  const title={factor:'Kapacitetsfaktor · fast referens',energy:'Nettoproduktion · GWh',coverage:'Datatäckning · %'}[metric];
  const max=metric==='energy'?Math.max(1,...model.periods.flatMap(p=>p.cells.map(c=>(c.mwh??0)/1000))):100;
