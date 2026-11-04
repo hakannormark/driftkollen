@@ -101,7 +101,7 @@ def collect_month(month, backend, token, previous=None):
     if not any(r[1] is not None for r in areas['all']['rows']):raise SafeError('national_load_missing')
     # Pack source responses together. No KV object per hour, day or generator.
     raw_keys=[];pack={};pack_bytes=0
-    for name,source in raw.items():
+    for name,source in sorted(raw.items()):
         pack[name]=source;source_bytes=len(encoded({name:source}));pack_bytes+=source_bytes
         if pack_bytes>25000000:
             last=pack.pop(name)
