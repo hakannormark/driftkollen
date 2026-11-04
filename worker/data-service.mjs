@@ -15,7 +15,7 @@ export async function persistentSnapshot(env,request,ctx){
  }catch{if(old){const h=new Headers(old.headers);h.set('X-Drift-Stale','1');return new Response(old.body,{headers:h});}return null;}
 }
 export async function persistentStatus(env){
- try{const r=await dataServiceRead('/v1/status',env);if(!r)return {configured:false};const d=await r.json();return {configured:true,active:d.active?{id:d.active.id,createdAt:d.active.createdAt,kind:d.active.kind,counts:d.active.counts}:null,sources:d.sources,runs:d.runs,archive:d.archive};}
+ try{const r=await dataServiceRead('/v1/status',env);if(!r)return {configured:false};const d=await r.json();return {configured:true,active:d.active?{id:d.active.id,createdAt:d.active.createdAt,kind:d.active.kind,counts:d.active.counts}:null,sources:d.sources,runs:d.runs,archive:d.archive,kvWrites:d.kvWrites};}
  catch{return {configured:true,status:'unavailable'};}
 }
 export async function persistentLive(kind,area,env){

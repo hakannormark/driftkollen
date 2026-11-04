@@ -1,4 +1,5 @@
 // This API is machine-only. The existing private Site remains the user interface.
+const DAILY_WRITE_LIMIT=500; // Shared account: leave half the Free quota for other apps.
 const dataHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const json=(body,status=200)=>Response.json(body,{status,headers:dataHeaders});
 const same=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length||b.length<32)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;};
@@ -16,8 +17,9 @@ export default {async fetch(request,env){
  if(!['GET','HEAD'].includes(method)&&!write)return json({error:'forbidden'},403);
  try{
   if(path==='/v1/status'&&method==='GET'){
-   const [release,sources,runs,usage]=await Promise.all([active(env),env.DB.prepare('SELECT * FROM source_status ORDER BY source').all(),env.DB.prepare('SELECT * FROM runs ORDER BY started_at DESC LIMIT 12').all(),env.DB.prepare('SELECT object_count AS count,bytes FROM storage_usage WHERE id=1').first()]);
-   return json({active:release?JSON.parse(release.manifest_json):null,sources:sources.results,runs:runs.results,archive:usage});
+   const day=new Date().toISOString().slice(0,10);
+   const [release,sources,runs,usage,quota]=await Promise.all([active(env),env.DB.prepare('SELECT * FROM source_status ORDER BY source').all(),env.DB.prepare('SELECT * FROM runs ORDER BY started_at DESC LIMIT 12').all(),env.DB.prepare('SELECT object_count AS count,bytes FROM storage_usage WHERE id=1').first(),env.DB.prepare('SELECT writes FROM write_quotas WHERE day=?').bind(day).first()]);
+   return json({active:release?JSON.parse(release.manifest_json):null,sources:sources.results,runs:runs.results,archive:usage,kvWrites:{day,used:quota?.writes||0,limit:DAILY_WRITE_LIMIT,resetAt:new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString(),scope:'driftkollen'}});
   }
   if(path==='/v1/manifest'&&method==='GET'){const release=await active(env);return release?json(JSON.parse(release.manifest_json)):json({error:'not_initialized'},404);}
   if(path==='/v1/live'&&['GET','POST'].includes(method)){
@@ -48,7 +50,7 @@ export default {async fetch(request,env){
     const hash=request.headers.get('X-Content-SHA256'),bytes=Number(request.headers.get('Content-Length'));if(!hashOK(hash)||!Number.isInteger(bytes)||bytes<1||bytes>8000000||!key.includes(hash))return json({error:'invalid_upload'},400);
     const old=await env.DB.prepare('SELECT key FROM objects WHERE key=?').bind(key).first();if(old)return json({key,existing:true});
     const usage=await env.DB.prepare('SELECT bytes FROM storage_usage WHERE id=1').first();if(usage.bytes+bytes>800000000)return json({error:'archive_budget_reached'},507);
-    const buffer=await request.arrayBuffer();if(buffer.byteLength!==bytes)return json({error:'wrong_upload_size'},400);const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),v=>v.toString(16).padStart(2,'0')).join('');if(actual!==hash)return json({error:'checksum_mismatch'},400);const day=new Date().toISOString().slice(0,10),writeLimit=day===env.INITIAL_IMPORT_DAY?850:700;await env.DB.prepare('INSERT OR IGNORE INTO write_quotas(day,writes) VALUES (?,0)').bind(day).run();const reserved=await env.DB.prepare('UPDATE write_quotas SET writes=writes+1 WHERE day=? AND writes<?').bind(day,writeLimit).run();if(reserved.meta.changes!==1)return json({error:'daily_write_budget_reached'},429);await env.ARCHIVE.put(key,buffer,{metadata:{bytes}});
+    const buffer=await request.arrayBuffer();if(buffer.byteLength!==bytes)return json({error:'wrong_upload_size'},400);const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),v=>v.toString(16).padStart(2,'0')).join('');if(actual!==hash)return json({error:'checksum_mismatch'},400);const day=new Date().toISOString().slice(0,10),writeLimit=DAILY_WRITE_LIMIT;await env.DB.prepare('INSERT OR IGNORE INTO write_quotas(day,writes) VALUES (?,0)').bind(day).run();const reserved=await env.DB.prepare('UPDATE write_quotas SET writes=writes+1 WHERE day=? AND writes<?').bind(day,writeLimit).run();if(reserved.meta.changes!==1)return json({error:'daily_write_budget_reached'},429);await env.ARCHIVE.put(key,buffer,{metadata:{bytes}});
     await env.DB.prepare('INSERT OR IGNORE INTO objects(key,bytes,created_at) VALUES (?,?,?)').bind(key,bytes,new Date().toISOString()).run();return json({key,bytes});
    }
    const blob=await object(env,key);if(!blob)return json({error:'not_found'},404);return new Response(method==='HEAD'?null:blob.body,{headers:{...dataHeaders,'Content-Type':'application/octet-stream','Content-Length':String(blob.size)}});
