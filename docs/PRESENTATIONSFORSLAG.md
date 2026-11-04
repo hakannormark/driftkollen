@@ -38,4 +38,4 @@ Granskning 2026-11-03. Underlag: Bo Normarks ”Svensk havsvind 2026 – läge o
 
 ## Det som redan stödjer frågorna
 
-Sajten har versionsstaplar, helårsdiagram över rapporterade begränsningar, uppmätt produktion per reaktor/anläggning, fördelning av prognosförskjutningar och nu kapacitetsfaktorer med synlig referens. Liveläget visar en karta över priser och fysiska flöden. Förslagen ovan är dokumenterade utvecklingsförslag; nya historiska timanalyser, projektregister och scenarier är inte implementerade.
+Sajten har versionsstaplar, helårsdiagram över rapporterade begränsningar, uppmätt produktion per reaktor/anläggning, fördelning av prognosförskjutningar och nu kapacitetsfaktorer med synlig referens. Liveläget visar en karta över priser och fysiska flöden. De åtta första analyserna har byggts in i befintliga vyer; se ANALYSER.md för placering, timarkiv, beräkningsregler och stegvis historikimport. Projektregister för havsvind och scenarioverktyg är fortsatt förslag och ingår inte i denna leverans.

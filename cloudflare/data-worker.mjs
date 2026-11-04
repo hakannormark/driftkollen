@@ -3,7 +3,7 @@ const DAILY_WRITE_LIMIT=500; // Shared account: leave half the Free quota for ot
 const dataHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const json=(body,status=200)=>Response.json(body,{status,headers:dataHeaders});
 const same=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length||b.length<32)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;};
-const keyOK=k=>typeof k==='string'&&/^(raw|snapshots|seed|live)\/[a-zA-Z0-9_./-]{1,190}$/.test(k)&&!k.includes('..');
+const keyOK=k=>typeof k==='string'&&/^(raw|snapshots|seed|live|history)\/[a-zA-Z0-9_./-]{1,190}$/.test(k)&&!k.includes('..');
 const hashOK=h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h);
 const stampOK=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))&&Date.parse(s)<=Date.now()+300000;
 const idOK=s=>typeof s==='string'&&/^[a-zA-Z0-9_.:-]{1,120}$/.test(s);
@@ -16,6 +16,32 @@ export default {async fetch(request,env){
  const u=new URL(request.url),path=u.pathname,method=request.method;
  if(!['GET','HEAD'].includes(method)&&!write)return json({error:'forbidden'},403);
  try{
+  if(path==='/v1/history-index'&&method==='GET'){
+   const rows=await env.DB.prepare('SELECT month,fetched_at,meta_json FROM history_months ORDER BY month').all();
+   const failed=await env.DB.prepare("SELECT value FROM state WHERE key LIKE 'history-failed:%'").all();
+   return json({months:rows.results.map(r=>({month:r.month,fetchedAt:r.fetched_at,...JSON.parse(r.meta_json)})),failures:failed.results.map(r=>JSON.parse(r.value))});
+  }
+  if(path==='/v1/history-failure'&&method==='POST'){
+   const d=await body(request);if(typeof d.month!=='string'||!/^20\d\d-(0[1-9]|1[0-2])$/.test(d.month))return json({error:'invalid_month'},400);
+   const value={month:d.month,checkedAt:new Date().toISOString(),retryAfter:new Date(Date.now()+6*3600000).toISOString()};await env.DB.prepare('INSERT INTO state(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('history-failed:'+d.month,JSON.stringify(value)).run();return json({ok:true});
+  }
+  if(path==='/v1/history'&&['GET','POST'].includes(method)){
+   const d=method==='POST'?await body(request):{month:u.searchParams.get('month')};
+   if(typeof d.month!=='string'||!/^20\d\d-(0[1-9]|1[0-2])$/.test(d.month))return json({error:'invalid_month'},400);
+   if(method==='POST'){
+    if(!keyOK(d.key)||!d.key.startsWith('history/')||!stampOK(d.fetchedAt)||!d.meta||!Array.isArray(d.meta.rawKeys)||!d.meta.rawKeys.every(keyOK))return json({error:'invalid_history'},400);
+    for(const key of [d.key,...d.meta.rawKeys])if(!await env.DB.prepare('SELECT key FROM objects WHERE key=?').bind(key).first())return json({error:'history_object_missing'},409);
+    await env.DB.batch([
+     env.DB.prepare('INSERT OR IGNORE INTO history_revisions(month,object_key,fetched_at,meta_json) VALUES (?,?,?,?)').bind(d.month,d.key,d.fetchedAt,JSON.stringify(d.meta)),
+     env.DB.prepare('INSERT INTO history_months(month,object_key,fetched_at,meta_json) VALUES (?,?,?,?) ON CONFLICT(month) DO UPDATE SET object_key=excluded.object_key,fetched_at=excluded.fetched_at,meta_json=excluded.meta_json WHERE excluded.fetched_at>history_months.fetched_at').bind(d.month,d.key,d.fetchedAt,JSON.stringify(d.meta)),
+     env.DB.prepare('DELETE FROM state WHERE key=?').bind('history-failed:'+d.month)
+    ]);return json({ok:true});
+   }
+   let row=await env.DB.prepare('SELECT object_key,fetched_at FROM history_months WHERE month=?').bind(d.month).first();if(!row)return json({error:'not_found'},404);let blob=await object(env,row.object_key),stale=false;
+   if(!blob){const old=await env.DB.prepare('SELECT object_key,fetched_at FROM history_revisions WHERE month=? AND object_key<>? ORDER BY fetched_at DESC LIMIT 1').bind(d.month,row.object_key).first();if(old){row=old;blob=await object(env,row.object_key);stale=!!blob;}}
+   if(!blob)return json({error:'history_not_yet_visible'},503);
+   return new Response(blob.body,{headers:{...dataHeaders,'Content-Type':'application/octet-stream','X-Drift-Encoding':'gzip','X-Drift-Fetched-At':row.fetched_at,'X-Drift-Stale':stale?'1':'0'}});
+  }
   if(path==='/v1/status'&&method==='GET'){
    const day=new Date().toISOString().slice(0,10);
    const [release,sources,runs,usage,quota]=await Promise.all([active(env),env.DB.prepare('SELECT * FROM source_status ORDER BY source').all(),env.DB.prepare('SELECT * FROM runs ORDER BY started_at DESC LIMIT 12').all(),env.DB.prepare('SELECT object_count AS count,bytes FROM storage_usage WHERE id=1').first(),env.DB.prepare('SELECT writes FROM write_quotas WHERE day=?').bind(day).first()]);

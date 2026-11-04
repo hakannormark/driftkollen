@@ -15,7 +15,7 @@ export function makeEvents(data){
  }
  return events;
 }
-export function selectEvents(events,f){return events.filter(e=>(f.fuel==='all'||e.fuel===f.fuel)&&(!f.unit||e.unit===f.unit)&&(!f.type||e.type===+f.type)&&e.start<f.to&&e.end>f.from)}
+export function selectEvents(events,f){return events.filter(e=>(!f.area||f.area==='all'||e.area===f.area)&&(f.fuel==='all'||e.fuel===f.fuel)&&(!f.unit||e.unit===f.unit)&&(!f.type||e.type===+f.type)&&e.start<f.to&&e.end>f.from)}
 export function compare(e,{baseline='first',tolerance=1,now=Date.now()/1000}={}){
  const b=baseline==='prestart'?[...e.versions].reverse().find(v=>v.pub<=e.first.start):e.first;
  const eligible=!!b&&e.complete&&!e.cancelled&&e.end<=now&&e.start<now;
@@ -113,7 +113,7 @@ export function plantCapacity(data,unit,rows){
  return {...reference,hours,factor:reference.mw>0&&hours>0?mwh/(reference.mw*hours):null};
 }
 export function methodAudit(data,events,f){
- const selected=selectEvents(events,f),series=(data.unitProduction?.units||[]).filter(u=>(!f.unit||u.id===f.unit)&&(f.fuel==='all'||fuelKey(u.fuel)===f.fuel));
+ const selected=selectEvents(events,f),series=(data.unitProduction?.units||[]).filter(u=>(!f.unit||u.id===f.unit)&&(f.fuel==='all'||fuelKey(u.fuel)===f.fuel)&&(!f.area||f.area==='all'||events.some(e=>e.unit===u.id&&e.area===f.area)));
  let days=0,first=null,last=null;
  for(const u of series)for(const r of measuredPlantRows(u,f))if(r.complete){days++;if(first===null||r.date<first)first=r.date;if(last===null||r.date>last)last=r.date;}
  return {chains:selected.length,versions:selected.reduce((n,e)=>n+e.versions.length,0),incomplete:selected.filter(e=>!e.complete).length,eligible:summarize(selected,f).eligible,plants:series.length,days,first,last};

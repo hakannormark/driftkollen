@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {compileHistory,selectedSeries,episodes,pearson,peakHours,renderHourlyAnalysis,historicalMap} from '../web/history-analytics.mjs';
+import {reactorResults,lossDominance,forecastCalendar} from '../web/reactor-results.mjs';
+import {HistoryController} from '../web/history-controller.mjs';
+import fs from 'node:fs';
+import {observedRestart} from '../web/restart-observation.mjs';
+import {LIVE_AREA_CONFIG,LIVE_CONNECTIONS} from '../web/live-zones.mjs';
+const sourceConfig=JSON.parse(fs.readFileSync(new URL('../data/history-config.json',import.meta.url)));
+assert.deepEqual(sourceConfig.connections,LIVE_CONNECTIONS,'History and live must use the same area connections');
+for(const [key,value]of Object.entries(LIVE_AREA_CONFIG))assert.deepEqual(sourceConfig.areas[key],value,'History and live share exact area identity: '+key);
+const start=Date.parse('2025-01-01T00:00Z')/1000;
+const zone=(values,capacity={B14:100,B19:100,B18:100})=>({fuels:['B14','B19','B18'],capacity,rows:values.map((v,i)=>[start+i*3600,1000-i*10,50-i*20,...v])});
+const month={format:1,month:'2025-01',from:start,to:start+5*3600,areas:{all:zone([[100,10,null],[90,0,null],[null,0,null],[0,10,null],[100,100,null]]),DK1:zone([[null,10,20],[null,20,20],[null,30,20],[null,40,20],[null,50,20]]),DK2:zone([[null,5,20],[null,5,20],[null,null,20],[null,5,20],[null,5,20]]),SE3:zone([[100,10,null],[90,0,null],[null,0,null],[0,10,null],[100,100,null]])},units:{plant:{name:'Plant',rows:[[start,0],[start+3600,100]]}},flows:{'SE3|DK1':[[start,50]]},checks:{}};
+const history=compileHistory([month]),f={from:start,to:start+18000,now:start+18000,fuel:'nuclear',unit:''};
+assert.equal(history.areas.DK[0].values.B18,40);assert.equal(history.areas.DK[2].values.B19,null,'Missing zone cannot become a national total');
+assert.equal(selectedSeries(history,f)[2].value,null);assert.equal(selectedSeries(history,{...f,unit:'plant',referenceMW:100})[0].value,0);
+const rows=[0,1,3,4].map((h,i)=>({start:start+h*3600,end:start+(h+1)*3600,value:0,reference:100}));assert.deepEqual(episodes(rows,.2).map(e=>e.hours),[2,2],'Missing hours split low-output episodes');assert.equal(episodes(rows,.2,{basis:'peak'}).length,0,'Zero observed peak cannot define a ratio');
+assert.equal(pearson([[1,1],[2,2],[3,3]]),1);assert.equal(pearson([[1,3],[2,2],[3,1]]),-1);assert.equal(pearson([[1,1],[1,2],[1,3]]),null);
+assert.equal(peakHours(history.areas.all,'one')[0].start,start);
+for(const view of ['peak','lows','correlation','price']){const html=renderHourlyAnalysis(history,f,{view,comparison:'DK',comparisonFuel:'B18'});assert(!html.includes('NaN'));assert(!html.includes('undefined'));assert(html.includes('<table'));}
+assert(historicalMap(history,{...f,area:'SE3'}).includes('Geografisk karta'));assert(historicalMap(history,{...f,area:'SE3'}).includes('EUR/MWh'));
+const pendingLast=structuredClone(month);for(const r of pendingLast.areas.SE3.rows)r[5]=0;pendingLast.areas.SE3.rows.at(-1).fill(null,1);
+const mapPending=historicalMap(compileHistory([pendingLast]),{...f,area:'SE3'});
+assert.equal(mapPending.match(/id="history-time"[^>]*value="(\d+)"/)?.[1],'3','Default historic selection skips the newest incomplete reporting hour');
+assert.equal(historicalMap(compileHistory([pendingLast]),{...f,area:'SE3',time:start+4*3600}).match(/id="history-time"[^>]*value="(\d+)"/)?.[1],'4','Explicit missing hour remains selectable');
+const data=JSON.parse(fs.readFileSync(new URL('../data/snapshot.json',import.meta.url)));data.unitProduction=JSON.parse(fs.readFileSync(new URL('../data/unit-production.json',import.meta.url)));
+assert(reactorResults(data,{year:2025}).includes('Reaktorernas resultat'));assert(!reactorResults(data,{year:2025}).includes('NaN'));
+// The controller must not refetch every render because now advances by milliseconds.
+const oldFetch=globalThis.fetch;let calls=0,now=f.now;
+globalThis.fetch=async input=>{calls++;return Response.json(String(input).includes('?month=')?month:{months:[{month:month.month,from:month.from,to:month.to,fetchedAt:'2026-01-01'}]});};
+try{const c=new HistoryController({render(){},getFilters:()=>({...f,area:'all',to:now,now}),getData:()=>data,getEvents:()=>[],showEvent(){},setArea(){}});c.state.view='peak';await c.ensure();const before=calls;now+=.1;await c.ensure();assert.equal(calls,before,'Sub-hour clock changes do not create a fetch/render loop');c.state.view='lows';await c.ensure();assert.equal(calls,before,'Analysis modes share the same downloaded archive');}finally{globalThis.fetch=oldFetch;}
+console.log('Hourly analytics: strict joins, missing/zero, episodes, correlation, Swedish peak selection, all views, map, matrix and stable shared controller passed.');
+
+const event={last:{mw:100}},observations=[0,0,20,20,20,95,95,95].map((mw,i)=>({start:start+i*3600,end:start+(i+1)*3600,mw}));assert.deepEqual(observedRestart(observations,event,100),{status:'observed',restart:start+7200,full:start+18000});assert.equal(observedRestart(observations.filter((_,i)=>i!==1),event,100).status,'insufficient');assert.equal(observedRestart(observations,{last:{mw:20}},100).status,'not_full_stop');

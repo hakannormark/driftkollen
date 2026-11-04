@@ -7,7 +7,7 @@ on:
         required: true
         default: umm
         type: choice
-        options: [hourly, daily, umm, production, audit, live, verify-backup]
+        options: [hourly, daily, umm, production, audit, live, history, verify-backup]
   schedule:
     - cron: '17 * * * *'
     - cron: '43 3 * * 1-6'
@@ -44,13 +44,19 @@ jobs:
               node scripts/collect-live.mjs || status=1
               python3 scripts/collect.py umm || status=1
               python3 scripts/collect_due.py || status=1
+              python3 scripts/collect_history.py --max-months 1 || status=1
               exit "$status"
               ;;
             audit)
               python3 scripts/collect.py audit
               python3 scripts/collect.py verify-backup
+              python3 scripts/collect_history.py --max-months 1 --refresh
               ;;
-            daily) python3 scripts/collect_due.py ;;
+            daily)
+              python3 scripts/collect_due.py
+              python3 scripts/collect_history.py --months "$(date -u -d '32 days ago' +%Y-%m):$(date -u +%Y-%m)" --max-months 2 --refresh
+              ;;
+            history) python3 scripts/collect_history.py --max-months 3 ;;
             live) node scripts/collect-live.mjs ;;
             *) python3 scripts/collect.py "$COLLECTION_KIND" ;;
           esac

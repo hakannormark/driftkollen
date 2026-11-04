@@ -74,3 +74,9 @@ GitHub Secrets: `ENTSOE_TOKEN`, `DRIFT_WRITE_TOKEN`. GitHub variable: `DRIFT_DAT
 - [Workers priser och CPU](https://developers.cloudflare.com/workers/platform/pricing/)
 - [GitHub Actions scheman](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 - [GitHubs inkluderade användning](https://docs.github.com/en/billing/reference/product-usage-included)
+
+## Gemensam timhistorik
+
+De åtta analyslägena och timarkivet beskrivs i [ANALYSER.md](ANALYSER.md). Timjobben kan fylla en saknad månad, med minst 170 kvarvarande interna skrivningar innan start. Ordinarie dagsjobb återbesöker de senaste månaderna; aktuell månad kan också hämtas igen efter tolv timmar. Råserier packas tillsammans i komprimerade objekt. `history_months` pekar ut aktuell månadsdel och `history_revisions` bevarar tidigare härledda versioner med källreferenser. Vid kort KV-fördröjning kan föregående version levereras med en uttrycklig äldre-markering.
+
+Misslyckad hämtning av en historikmånad får sex timmars återhållsamhet i D1. Under tiden kan andra saknade månader fyllas, så en felande källperiod inte blockerar hela återläsningen. Delar som tidigare publicerats behålls.

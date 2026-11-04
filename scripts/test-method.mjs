@@ -9,7 +9,7 @@ assert.equal(analytics.methodAudit(DATA,EVENTS,{...f,type:'1'}).days,full.days,'
 assert(analytics.methodAudit(DATA,EVENTS,{...f,type:'1'}).chains<full.chains);
 // Exercise the actual page renderer without browser infrastructure.
 const app=fs.readFileSync(new URL('../web/app.mjs',import.meta.url),'utf8'),method=app.slice(app.indexOf('function method(f){'),app.indexOf('\nfunction render(){'));
-const render=new Function('DATA','EVENTS','methodAudit','num','date','panel',method+';return method;')(DATA,EVENTS,analytics.methodAudit,String,String,(title,sub,body)=>title+' '+sub+' '+body);
+const render=new Function('DATA','EVENTS','methodAudit','num','date','panel','historical',method+';return method;')(DATA,EVENTS,analytics.methodAudit,String,String,(title,sub,body)=>title+' '+sub+' '+body,{index:{months:[]}});
 const html=render(f),oneHtml=render({...f,unit:'46WPU0000000015W'});
 assert.notEqual(html,oneHtml);assert(html.includes('Datatäckning i ditt urval'));assert(oneHtml.includes('Hela databasen'));assert(!html.includes('undefined'));assert(!html.includes('NaN'));
 console.log('Method page: actual renderer responds to plant, fuel, period and stop type; global definitions remain visible.');

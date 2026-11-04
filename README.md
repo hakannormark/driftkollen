@@ -145,3 +145,5 @@ Flödespilar och MW-etiketter ritas sist i kartans SVG, ovanpå prisskyltarna. S
 Livelägets tidsdiagram och reglage väljer samma gemensamt täckta produktions-/förbrukningsintervall. Klick eller Enter/mellanslag i en grafkolumn flyttar tidsmarkeringen och uppdaterar värdena och reglaget. Luckor går inte att välja som kompletta observationer.
 
 Förbrukningen kommer från ENTSO-E A65/A16 och återges oförändrad. Kraftiga förändringar mellan intilliggande perioder markeras med en varningsruta och orange streckad linje: minst 40 % och 250 MW. Regeln är en öppen granskningsmarkering, inte bevis på ett källfel, partiell rapportering eller verkligt bortkopplad last. Inga värden döljs eller korrigeras av regeln. Vid kontroll 2026-11-03 innehöll källan själv SE4-fallet 2 705 → 800 MW kl. 15.00 svensk tid; orsaken kunde inte oberoende verifieras. Samtidigt ändrades andra områdens värden kraftigt, medan rikssumman steg.
+
+De åtta sammanhängande analyserna, timarkivet och beräkningsreglerna finns i [ANALYSER.md](docs/ANALYSER.md). Historik hämtas stegvis; gränssnittet markerar ofullständiga perioder.

@@ -22,3 +22,6 @@ export async function persistentStatus(env){
 export async function persistentLive(kind,area,env){
  try{const r=await dataServiceRead('/v1/live?part='+encodeURIComponent(kind+':'+area),env);if(!r||r.headers.get('X-Drift-Encoding')!=='gzip')return null;return await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json();}catch{return null;}
 }
+export async function persistentHistory(month,env){
+ try{const r=await dataServiceRead(month?'/v1/history?month='+encodeURIComponent(month):'/v1/history-index',env);if(!r)return null;if(!month)return await r.json();if(r.headers.get('X-Drift-Encoding')!=='gzip')return null;return new Response(r.body.pipeThrough(new DecompressionStream('gzip')),{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'public, max-age=300','X-Drift-Fetched-At':r.headers.get('X-Drift-Fetched-At')||'','X-Drift-Stale':r.headers.get('X-Drift-Stale')||'0'}});}catch{return null;}
+}
