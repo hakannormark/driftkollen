@@ -48,6 +48,7 @@ Startimporten börjar med 2025–2026. Automatiken kan fortsätta bakåt till 20
 
 - Historikkartans period/område är dess filter. Anläggning och stopptyp döljs där; produktionsvyerna inaktiverar anläggningsval utan hämtad anläggningsserie.
 - Sliderns tumme och datum uppdateras under dragning. Kartan och diagrammen uppdateras vid släpp så att reglaget inte ersätts under gesten.
+- Nu/Historik delar Elproduktionens tydliga knappmeny. I historikdiagrammet hålls 48-timmarsfönstret och skalorna kvar när en stapel väljs; endast markering och valda timvärden ändras. Reglaget flyttar till andra perioder. Vald timme visar datum, start, slut och tidszon nära diagrammet, medan x-axeln visar både kalenderdag och klockslag. Vid höstens upprepade timme skiljs CEST från CET.
 - Live efter serveromstart läser aktuella insamlade riksvärden före en gammal byggkopia. Källfel ersätter aldrig värden med noll.
 - Kärnkraftens nationella referens beräknas automatiskt från PRIS nettoeffekter och reaktorernas driftliv över täckta svenska dygn, med 23/25 timmar vid tidsomställning. Det är fortsatt en referensberäkning utan historiska effektändringar.
 - Svackor visar en kronologisk kurva och en synlig gräns. Standardreferensen är periodens högsta timproduktion, uttryckligen inte installerad effekt. A68 kan väljas där årsreferens finns. Noll som periodmaximum kan inte vara nämnare.

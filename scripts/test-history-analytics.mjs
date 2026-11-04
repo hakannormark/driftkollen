@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {compileHistory,selectedSeries,episodes,pearson,peakHours,renderHourlyAnalysis,historicalMap,focusPeriod,hourProductionChart,analysisTabs} from '../web/history-analytics.mjs';
+import {compileHistory,selectedSeries,episodes,pearson,peakHours,renderHourlyAnalysis,historicalMap,historicalTimeSelection,historicalIntervalLabel,focusPeriod,hourProductionChart,analysisTabs} from '../web/history-analytics.mjs';
 import {reactorResults,lossDominance,forecastCalendar} from '../web/reactor-results.mjs';
 import {HistoryController,expectedHistoryMonths} from '../web/history-controller.mjs';
 import fs from 'node:fs';
@@ -44,6 +44,16 @@ const pendingLast=structuredClone(month);for(const r of pendingLast.areas.SE3.ro
 const mapPending=historicalMap(compileHistory([pendingLast]),{...f,area:'SE3'});
 assert.equal(mapPending.match(/id="history-time"[^>]*value="(\d+)"/)?.[1],'3','Default historic selection skips the newest incomplete reporting hour');
 assert.equal(historicalMap(compileHistory([pendingLast]),{...f,area:'SE3',time:start+4*3600}).match(/id="history-time"[^>]*value="(\d+)"/)?.[1],'4','Explicit missing hour remains selectable');
+const chartRows=Array.from({length:72},(_,i)=>({start:start+i*3600,end:start+(i+1)*3600,load:1000+i,total:500+i,values:{B14:500+i},capacity:{B14:1000}})),chartHistory={areas:{SE3:chartRows},units:{},flows:{},months:['2025-01'],checks:[]},chartFilters={...f,area:'SE3',to:start+72*3600,now:start+72*3600};
+const windowBefore=historicalTimeSelection(chartHistory,chartFilters),windowAfter=historicalTimeSelection(chartHistory,{...chartFilters,time:chartRows[40].start});
+assert.equal(windowBefore.chartFrom,chartRows[24].start);assert.equal(windowBefore.chartTo,chartRows[71].end);
+assert.equal(windowAfter.chartFrom,windowBefore.chartFrom,'Clicking inside the chart changes selection without moving its left bound');assert.equal(windowAfter.chartTo,windowBefore.chartTo);
+const beforeChart=historicalMap(chartHistory,chartFilters),afterChart=historicalMap(chartHistory,{...chartFilters,time:chartRows[40].start});
+assert.equal(beforeChart.match(/class="reported-load-path" d="([^"]*)"/)[1],afterChart.match(/class="reported-load-path" d="([^"]*)"/)[1],'A bar selection preserves the curve and both scales');
+assert(afterChart.includes('Vald timme · svensk tid'));assert(afterChart.includes('Diagrammets tidsfönster:'));assert(afterChart.includes('jan.'));
+let barRenders=0;const bar={dataset:{historyTime:String(chartRows[40].start)}},barRoot={querySelectorAll:s=>s==='[data-history-time]'?[bar]:[],querySelector:()=>null};
+const barController=new HistoryController({render(){barRenders++},getFilters:()=>chartFilters,getData:()=>({}),getEvents:()=>[],setArea(){}});barController.history=chartHistory;barController.state.liveHistory=true;barController.bind(barRoot);bar.onclick();assert.equal(barController.state.chartAnchor,windowBefore.anchor);assert.equal(barController.state.time,chartRows[40].start);bar.dataset.historyTime=String(chartRows[30].start);bar.onclick();assert.equal(barController.state.chartAnchor,windowBefore.anchor,'Repeated clicks retain the same chart window');assert.equal(barRenders,2);
+const dstStart=Date.parse('2026-10-25T00:00Z')/1000,dstLabel=historicalIntervalLabel(dstStart,dstStart+3600);assert(dstLabel.includes('CEST')&&dstLabel.includes('CET'),'A repeated local hour identifies both UTC offsets');
 const data=JSON.parse(fs.readFileSync(new URL('../data/snapshot.json',import.meta.url)));data.unitProduction=JSON.parse(fs.readFileSync(new URL('../data/unit-production.json',import.meta.url)));
 assert(reactorResults(data,{year:2025}).includes('Reaktorernas resultat'));assert(!reactorResults(data,{year:2025}).includes('NaN'));
 // The controller must not refetch every render because now advances by milliseconds.
