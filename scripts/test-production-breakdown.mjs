@@ -5,6 +5,10 @@ import {makeEvents,productionByFuel,productionSelection,fuelKey} from '../web/an
 const data=JSON.parse(fs.readFileSync(new URL('../data/snapshot.json',import.meta.url)));
 data.unitProduction=JSON.parse(fs.readFileSync(new URL('../data/unit-production.json',import.meta.url)));
 const events=makeEvents(data),f={fuel:'nuclear',unit:'',from:Date.parse('2025-12-31T23:00Z')/1000,to:Date.parse('2026-10-28T23:00Z')/1000};
+assert.equal(fuelKey(15),'thermal','Nord Pool OtherRenewable must not enter the solar category');
+assert.equal(fuelKey(16),'solar','Solar retains its own source code');
+const heleneholm=events.filter(e=>e.unit==='46WPU0000000109N');
+assert(heleneholm.length>0);assert(heleneholm.every(e=>e.fuel==='thermal'),'Heleneholmsverket is CHP, including its OtherRenewable reports');
 for(const [fuel,count] of [['nuclear',10],['hydro',14],['thermal',9]]){
  const rows=productionByFuel(data,events,f,fuel);
  assert.equal(rows.length,count);

@@ -17,6 +17,9 @@ assert.equal(selectedSeries(history,f)[2].value,null);assert.equal(selectedSerie
 const rows=[0,1,3,4].map((h,i)=>({start:start+h*3600,end:start+(h+1)*3600,value:0,reference:100}));assert.deepEqual(episodes(rows,.2).map(e=>e.hours),[2,2],'Missing hours split low-output episodes');assert.equal(episodes(rows,.2,{basis:'peak'}).length,0,'Zero observed peak cannot define a ratio');
 assert.equal(pearson([[1,1],[2,2],[3,3]]),1);assert.equal(pearson([[1,3],[2,2],[3,1]]),-1);assert.equal(pearson([[1,1],[1,2],[1,3]]),null);
 assert.equal(peakHours(history.areas.all,'one')[0].start,start);
+const missingOffshore=structuredClone(month);for(const a of Object.values(missingOffshore.areas)){a.fuels.pop();for(const r of a.rows)r.pop();}
+const peakWithoutOffshore=renderHourlyAnalysis(compileHistory([missingOffshore]),{...f,fuel:'wind'},{view:'peak'});
+assert(peakWithoutOffshore.includes('Havsvind<span class="sub">Ingen separat timserie i urvalet</span></td><td>—</td>'),'Unavailable offshore data must be visible as unknown, not omitted or zero');
 for(const view of ['peak','lows','correlation','price']){const html=renderHourlyAnalysis(history,f,{view,comparison:'DK',comparisonFuel:'B18'});assert(!html.includes('NaN'));assert(!html.includes('undefined'));assert(html.includes('<table'));}
 assert(historicalMap(history,{...f,area:'SE3'}).includes('Geografisk karta'));assert(historicalMap(history,{...f,area:'SE3'}).includes('EUR/MWh'));
 const pendingLast=structuredClone(month);for(const r of pendingLast.areas.SE3.rows)r[5]=0;pendingLast.areas.SE3.rows.at(-1).fill(null,1);

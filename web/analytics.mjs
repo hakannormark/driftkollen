@@ -1,4 +1,5 @@
-export const FUELS={14:['Kärnkraft','nuclear'],12:['Vattenkraft','hydro'],11:['Vattenkraft','hydro'],10:['Vattenkraft','hydro'],19:['Vindkraft','wind'],18:['Vindkraft','wind'],15:['Solkraft','solar'],16:['Solkraft','solar']};
+// Nord Pool FuelType: 15 = OtherRenewable, 16 = Solar.
+export const FUELS={14:['Kärnkraft','nuclear'],12:['Vattenkraft','hydro'],11:['Vattenkraft','hydro'],10:['Vattenkraft','hydro'],19:['Vindkraft','wind'],18:['Vindkraft','wind'],15:['Annan förnybar','thermal'],16:['Solkraft','solar']};
 export const fuelKey=n=>FUELS[n]?.[1]||'thermal';
 export const fuelName=k=>({nuclear:'Kärnkraft',hydro:'Vattenkraft',wind:'Vindkraft',solar:'Solkraft',thermal:'Övrig produktion',all:'Alla kraftslag'}[k]||k);
 export function displayName(s){return s.replace(/Block\s*/gi,'').replace(/\s+/g,' ').replace(/^FORSMARK-/,'Forsmark ').replace(/^OSKARSHAMN-/,'Oskarshamn ').replace(/^RINGHALS-/,'Ringhals ')}
