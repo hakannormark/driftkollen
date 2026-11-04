@@ -54,7 +54,7 @@ function chartLine(rows,{label='MW',duration=false,click=false,continuous=false,
 function table(headers,rows){return `<div class="table-wrap"><table class="analysis-table"><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${headers.length}">Inga träffar i urvalet.</td></tr>`}</tbody></table></div>`;}
 const rangeButton=(a,b,label)=>`<button class="link-button" data-history-from="${a}" data-history-to="${b}">${label}</button>`;
 export const ANALYSIS_VIEWS={production:'Produktion',peak:'När behövs elen?',lows:'Svackor',correlation:'Samvariation',price:'Pris och produktion'};
-export function analysisTabs(active){return `<nav class="analysis-tabs production-view-tabs" aria-label="Produktionsanalys">${Object.entries(ANALYSIS_VIEWS).map(([v,label])=>`<button data-analysis-view="${v}" class="${active===v?'active':''}" aria-pressed="${active===v}">${label}</button>`).join('')}</nav>`;}
+export function analysisTabs(active){return `<nav class="analysis-tabs view-tabs production-view-tabs" aria-label="Produktionsanalys">${Object.entries(ANALYSIS_VIEWS).map(([v,label])=>`<button data-analysis-view="${v}" class="${active===v?'active':''}" aria-pressed="${active===v}">${label}</button>`).join('')}</nav>`;}
 export function renderHourlyAnalysis(history,f,opts={}){
  const {view='peak',area='all',peak='100',peakBasis='area',threshold=.2,basis='peak',comparison='DK',comparisonFuel='B18',lag=0,priceArea=area==='all'?'SE3':area}=opts;
  const series=selectedSeries(history,f,{area}),valid=series.filter(r=>Number.isFinite(r.value)),expected=Math.max(0,Math.floor((Math.min(f.to,f.now)-f.from)/3600));
