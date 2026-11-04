@@ -113,6 +113,15 @@ export function plantCapacity(data,unit,rows){
  const hours=covered.reduce((s,d)=>s+d.hours,0),mwh=covered.reduce((s,d)=>s+d.mwh,0);
  return {...reference,hours,factor:reference.mw>0&&hours>0?mwh/(reference.mw*hours):null};
 }
+export function nuclearFleetCapacity(data,days){
+ let energy=0,denominator=0,hours=0;
+ for(const p of days){
+  if(!Number.isFinite(p.nuclear))continue;
+  const mw=(data.reactors||[]).filter(r=>r.netElectricalCapacity>0&&(!r.commercialDate||p.date>=r.commercialDate.slice(0,10))&&(!r.shutdownDate||p.date<=r.shutdownDate.slice(0,10))).reduce((s,r)=>s+r.netElectricalCapacity,0);
+  if(!(mw>0))continue;const h=dayHours(p.date);hours+=h;energy+=p.nuclear;denominator+=mw*h;
+ }
+ return {hours,mw:hours?denominator/hours:null,factor:denominator?energy/denominator:null};
+}
 export function methodAudit(data,events,f){
  const selected=selectEvents(events,f),series=(data.unitProduction?.units||[]).filter(u=>(!f.unit||u.id===f.unit)&&(f.fuel==='all'||fuelKey(u.fuel)===f.fuel)&&(!f.area||f.area==='all'||events.some(e=>e.unit===u.id&&e.area===f.area)));
  let days=0,first=null,last=null;

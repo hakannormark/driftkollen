@@ -1,7 +1,7 @@
 import {compileHistory,analysisTabs,renderHourlyAnalysis,historicalMap,hourlyProduction,focusPeriod} from './history-analytics.mjs';
 import {spinner,esc} from './ui.mjs';
 export class HistoryController{
- constructor({render,getFilters,getData,getEvents,showEvent,setArea,getPage}){Object.assign(this,{renderApp:render,getFilters,getData,getEvents,showEvent,setArea,getPage});this.state={view:'production',peak:'100',threshold:.2,basis:'capacity',comparison:'DK',comparisonFuel:'B18',lag:0,priceArea:'SE3',time:null,liveHistory:false,focus:null};this.cache=new Map();this.index=null;this.pending=false;this.failed=false;this.history=compileHistory([]);this.signature='';this.readySignature='';this.checkedAt=0;this.indexCheckedAt=0;}
+ constructor({render,getFilters,getData,getEvents,showEvent,setArea,getPage}){Object.assign(this,{renderApp:render,getFilters,getData,getEvents,showEvent,setArea,getPage});this.state={view:'production',peak:'100',peakBasis:'area',threshold:.2,basis:'peak',comparison:'DK',comparisonFuel:'B18',lag:0,priceArea:'SE3',time:null,liveHistory:false,focus:null};this.cache=new Map();this.index=null;this.pending=false;this.failed=false;this.history=compileHistory([]);this.signature='';this.readySignature='';this.checkedAt=0;this.indexCheckedAt=0;}
  requiresHourlyProduction(){const f=this.getFilters(),first=Date.parse(this.getData()?.production?.[0]?.utc)/1000;return !f.unit&&(f.area!=='all'||Number.isFinite(first)&&f.from<first);}
  required(){const page=this.getPage?.()||'production';if(!['production','live','forecasts'].includes(page))return false;return page==='live'?this.state.liveHistory:page==='forecasts'?this.state.auditForecast:this.state.view!=='production'||this.requiresHourlyProduction();}
  markup(f,base){const tabs=analysisTabs(this.state.view);if(!this.required())return tabs+base;if(this.pending&&this.readySignature!==this.signature)return tabs+this.status();let body=this.state.view==='production'?hourlyProduction(this.history,f,f.area):renderHourlyAnalysis(this.history,f,{...this.state,area:f.area});return tabs+this.status()+body+this.focus(f);}
@@ -30,7 +30,7 @@ export class HistoryController{
   const change=(key,value)=>{this.state[key]=value;this.state.focus=null;this.renderApp();};
   root.querySelectorAll('[data-analysis-view]').forEach(b=>b.onclick=()=>change('view',b.dataset.analysisView));
   root.querySelectorAll('[data-live-mode]').forEach(b=>b.onclick=()=>{this.state.liveHistory=b.dataset.liveMode==='history';this.renderApp();});
-  for(const [id,key,numeric]of [['peak-mode','peak'],['low-threshold','threshold',true],['low-basis','basis'],['comparison-area','comparison'],['comparison-fuel','comparisonFuel'],['correlation-lag','lag',true],['price-area','priceArea']]){const el=root.querySelector('#'+id);if(el)el.onchange=e=>change(key,numeric?Number(e.target.value):e.target.value);}
+  for(const [id,key,numeric]of [['peak-mode','peak'],['peak-basis','peakBasis'],['low-threshold','threshold',true],['low-basis','basis'],['comparison-area','comparison'],['comparison-fuel','comparisonFuel'],['correlation-lag','lag',true],['price-area','priceArea']]){const el=root.querySelector('#'+id);if(el)el.onchange=e=>change(key,numeric?Number(e.target.value):e.target.value);}
   root.querySelectorAll('[data-history-from]').forEach(b=>b.onclick=()=>{this.state.focus={from:+b.dataset.historyFrom,to:+b.dataset.historyTo};this.renderApp();root.querySelector('#analysis-focus')?.scrollIntoView({behavior:'smooth',block:'start'});});
   root.querySelectorAll('[data-history-time]').forEach(b=>{const choose=()=>{const time=+b.dataset.historyTime;if(this.state.liveHistory)this.state.time=time;else this.state.focus={from:time-3*3600,to:time+4*3600};this.renderApp();};b.onclick=choose;b.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();choose();}}});
   root.querySelectorAll('[data-analysis-event]').forEach(b=>b.onclick=()=>this.showEvent(b.dataset.analysisEvent));
@@ -38,7 +38,14 @@ export class HistoryController{
   if(root.querySelector('#history-retry'))root.querySelector('#history-retry').onclick=()=>this.ensure(true);
   if(this.state.liveHistory){
    const select=area=>{this.setArea(area);this.renderApp();};root.querySelectorAll('[data-map-area]').forEach(b=>{b.onclick=()=>select(b.dataset.mapArea);b.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();select(b.dataset.mapArea)}}});root.querySelectorAll('[data-map-reset]').forEach(b=>b.onclick=()=>select('all'));const area=root.querySelector('#live-map-area');if(area)area.onchange=e=>select(e.target.value);
-   const slider=root.querySelector('#history-time');if(slider){const times=slider.dataset.times.split(',').map(Number);slider.oninput=e=>{this.state.time=times[+e.target.value];this.renderApp();};for(const [id,delta]of [['history-prev',-1],['history-next',1]]){const b=root.querySelector('#'+id);if(b)b.onclick=()=>{this.state.time=times[Math.max(0,Math.min(times.length-1,+slider.value+delta))];this.renderApp();};}}
+   const slider=root.querySelector('#history-time');if(slider){
+    const times=slider.dataset.times.split(',').map(Number),label=root.querySelector('#history-time-label');
+    slider.oninput=e=>{if(label)label.textContent=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',dateStyle:'short',timeStyle:'short'}).format(times[+e.target.value]*1000)+' · släpp för att visa';};
+    // Keep the native input in place throughout a drag. Commit the expensive
+    // map and charts once on release (also covers keyboard changes).
+    slider.onchange=e=>{this.state.time=times[+e.target.value];this.renderApp();};
+    for(const [id,delta]of [['history-prev',-1],['history-next',1]]){const b=root.querySelector('#'+id);if(b)b.onclick=()=>{this.state.time=times[Math.max(0,Math.min(times.length-1,+slider.value+delta))];this.renderApp();};}
+   }
   }
  }
 }

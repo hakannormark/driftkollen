@@ -163,6 +163,15 @@ export async function liveEndpoint(kind,env,request,ctx,baseline,initial={}){
  if(recentFailure&&now-recentFailure.at<(kind==='solar'?1800:60))return Response.json(recentFailure.body,{headers});
  const key=new Request(new URL('/internal-cache/live-v3/'+cacheId,request.url)),cache=globalThis.caches?.default;
  let old=liveMemory.get(cacheId)||(area==='all'?initial[kind]:null);if(cache){try{const r=await cache.match(key);if(r){const cached=await r.json();if(!old||cached.fetchedAt>old.fetchedAt)old=cached}}catch{}}
+ // A cold isolate may only have the dated build seed. Read the collected data
+ // before returning that seed; background refresh alone can leave every cold
+ // request with an empty 24-hour chart.
+ if(kind==='system'&&(!old||livePartScore('system',old,now)<now-7200)){
+  const collected=await persistentLive('system',area,env);
+  if(collected?.area===area&&livePartScore('system',collected,now)>livePartScore('system',old,now)){
+   old={...collected,persisted:true};liveMemory.set(cacheId,old);
+  }
+ }
  if(old&&now-old.fetchedAt<ttls[kind]&&(kind!=='prices'||old.windowEnd>=Math.floor(now/86400)*86400+2*86400))return Response.json({...old,checkedAt:now},{headers});
  const fail=e=>{const body=old?{...old,checkedAt:now,refreshError:'source_unavailable'}:{fetchedAt:null,checkedAt:now,status:'unavailable',error:['entsoe_not_configured','frequency_timeline_unverified','source_access_denied','source_rate_limit'].includes(e.message)?e.message:'source_unavailable'};liveFailures.set(cacheId,{at:now,body});return body};
  if(!livePending.has(cacheId))livePending.set(cacheId,fetchLivePart(kind,env,{baseline,area}).then(async d=>{
@@ -170,6 +179,6 @@ export async function liveEndpoint(kind,env,request,ctx,baseline,initial={}){
   liveMemory.set(cacheId,d);if(cache&&typeof ctx?.waitUntil==='function')ctx.waitUntil(cache.put(key,Response.json(d,{headers:{'Cache-Control':'max-age=86400'}})));return d;
  }).catch(fail).finally(()=>livePending.delete(cacheId)));
  const pending=livePending.get(cacheId);
- if(old&&typeof ctx?.waitUntil==='function'){ctx.waitUntil(pending);return Response.json({...old,checkedAt:now,refreshing:true},{headers})}
+ if(old&&typeof ctx?.waitUntil==='function'&&(kind!=='system'||livePartScore('system',old,now)>now-24*3600)){ctx.waitUntil(pending);return Response.json({...old,checkedAt:now,refreshing:true},{headers})}
  return Response.json({...await pending,checkedAt:now},{headers});
 }

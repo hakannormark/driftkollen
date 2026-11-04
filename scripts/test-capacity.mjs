@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import {capacityReference,plantCapacity,measuredPlantRows,productionByFuel} from '../web/analytics.mjs';
+import {capacityReference,plantCapacity,nuclearFleetCapacity,measuredPlantRows,productionByFuel} from '../web/analytics.mjs';
 import {swedishMidnight} from '../web/reactor-year.mjs';
 import {buildReactorProduction,renderProductionPeriod} from '../web/reactor-production.mjs';
 const unit={id:'f1',name:'Forsmark Block1',fuel:14,expectedGenerators:1,days:[]};
 const data={reactors:[{unitName:'FORSMARK-1',netElectricalCapacity:1000,commercialDate:'1980-01-01',shutdownDate:'2026-04-01'}],threads:[]};
 const row=(date,mwh,hours=24)=>({date,mwh,hours,complete:true});
+const fleet=nuclearFleetCapacity({reactors:[{netElectricalCapacity:100,commercialDate:'1980-01-01',shutdownDate:'2026-03-28'},{netElectricalCapacity:200,commercialDate:'1980-01-01'}]},[{date:'2026-03-28',nuclear:3600},{date:'2026-03-29',nuclear:2300}]);
+assert.equal(fleet.hours,47,'Automatic fleet reference uses the 23-hour Swedish DST day');assert.equal(fleet.factor,.5,'Retired reactor capacity is removed from later national reference hours');
 assert.equal(plantCapacity(data,unit,[row('2026-01-01',12000)]).factor,.5);
 assert.equal(plantCapacity(data,unit,[row('2026-01-01',0)]).factor,0);
 assert.equal(plantCapacity(data,unit,[row('2026-01-01',-24)]).factor,-.001);

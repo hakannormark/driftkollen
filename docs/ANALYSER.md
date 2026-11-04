@@ -19,7 +19,7 @@ A44 väljer kontrakt A01 och klassificeringssekvens tom/1, DE/LU strikt 1. Andra
 
 A68 är nettoeffekt enligt årsreferens 1 januari, inte historiskt exakt effekt under året. Svensk landserie gav ingen A68-träff för 2026; de fyra svenska elområdenas publicerade årsuppgifter används när de tillsammans täcker kraftslagets rapporterande områden. För 2025 finns landserie men regionala referenser kan saknas. Ingen nationell kapacitet kopieras ned till enskilda områden. Sol kan saknas i A68. Reaktorers anläggningsfaktor behåller tydligt märkt fast PRIS-referens där tidsvarierande referens saknas. EAF-livstidsvärden blir aldrig års-EAF.
 
-Topplasturvalet bestäms av Sveriges last före anslutning till produktion/pris. Samma timmar används för alla jämförda områden; bortfallna timmar ersätts inte med lägre last. Kapacitetsbaserade svackor kräver referenseffekt. Alternativet andel av högsta uppmätta produktion är en annan referens, inte kapacitetsfaktor. Luckor bryter sammanhängande episoder. Korrelation använder exakt gemensamma timmar; konstant serie ger inget definierat r. Pris/produktion visar samband, inte ekonomisk orsak.
+Topplasturvalet följer normalt det valda områdets last. Kontrollen Behov i Sverige väljer uttryckligen svenska topplasttimmar även när produktionen hämtas från ett annat område. Lasttimmarna väljs före anslutning till produktion/pris. Samma timmar används för alla jämförda områden; bortfallna timmar ersätts inte med lägre last. Kapacitetsbaserade svackor kräver referenseffekt. Alternativet andel av högsta uppmätta produktion är en annan referens, inte kapacitetsfaktor. Luckor bryter sammanhängande episoder. Korrelation använder exakt gemensamma timmar; konstant serie ger inget definierat r. Pris/produktion visar samband, inte ekonomisk orsak.
 
 ## Budget och uppdatering
 
@@ -33,3 +33,13 @@ Startimporten börjar med 2025–2026. Automatiken kan fortsätta bakåt till 20
 - Referensimplementation för frågefönster: https://github.com/EnergieID/entsoe-py/blob/master/entsoe/entsoe.py
 - Auktionssekvens: ENTSO-E ECAN §8.8.1.3.12, https://eepublicdownloads.entsoe.eu/clean-documents/EDI/Library/depreciated/03%20ecan%20version%206r0.pdf
 - Oberoende danskt prisprov: https://api.energidataservice.dk/dataset/DayAheadPrices
+
+## Genomgång av användargränssnittet 4 november 2026
+
+- Historikkartans period/område är dess filter. Anläggning och stopptyp döljs där; produktionsvyerna inaktiverar anläggningsval utan hämtad anläggningsserie.
+- Sliderns tumme och datum uppdateras under dragning. Kartan och diagrammen uppdateras vid släpp så att reglaget inte ersätts under gesten.
+- Live efter serveromstart läser aktuella insamlade riksvärden före en gammal byggkopia. Källfel ersätter aldrig värden med noll.
+- Kärnkraftens nationella referens beräknas automatiskt från PRIS nettoeffekter och reaktorernas driftliv över täckta svenska dygn, med 23/25 timmar vid tidsomställning. Det är fortsatt en referensberäkning utan historiska effektändringar.
+- Svackor visar en kronologisk kurva och en synlig gräns. Standardreferensen är periodens högsta timproduktion, uttryckligen inte installerad effekt. A68 kan väljas där årsreferens finns. Noll som periodmaximum kan inte vara nämnare.
+- Samvariation namnger båda serier och axlar. Varje punkt är en matchad timme; färgerna anger båda låga, endast ena låg, ingen låg eller okänd referens. Samtliga timmar används i beräkningar även när punkterna glesas ut visuellt. Vid tidsförskjutning märks timmarna som matchade i stället för samtidiga.
+- Framtida reaktorplaner hålls åtskilda från det gemensamma giltiga analysåret. Återstartsprognoser ligger ovanför Metod och data i menyn.
