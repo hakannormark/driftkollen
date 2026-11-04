@@ -23,13 +23,14 @@ const high=weather();high.forEach(d=>d.hourly.global_tilted_irradiance.fill(1500
 const rows=[{start,end:start+900,load:2000,total:1000,values:[1000]},{start:start+900,end:start+1800,load:2100,total:1100,values:[1100]}];
 assert.equal(liveSolarSelection(d,'NO1',rows).series,null,'No Swedish fallback for other countries');
 assert.equal(liveSolarSelection(d,'SE4',[{start,end:start+1800}]).rows[0],null,'Whole interval must match');
-const parts={solar:d,system:{area:'SE4',fetchedAt:now,rows,fuels:[{code:'B16',name:'Solkraft'}]}},data={reactors:[]};
-const html=renderLiveDashboard(parts,data,[],{now,mapArea:'SE4',selectedTime:start});
+const displayNow=now+3*3600,tail={start:displayNow-900,end:displayNow,load:9999,total:1200,values:[1200]};
+const parts={solar:d,system:{area:'SE4',fetchedAt:displayNow,rows:[...rows,tail],fuels:[{code:'B16',name:'Solkraft'}]}},data={reactors:[]};
+const html=renderLiveDashboard(parts,data,[],{now:displayNow,mapArea:'SE4',selectedTime:start});
 assert(html.includes('solar-model-bar'));assert(html.includes('url(#solar-hatch)'));assert(html.includes(`data-solar-total="${2000+by('SE4',start).mw}"`));
 assert(html.includes('Rapporterad förbrukning'));assert(html.includes('Scenariospannet'));assert(!html.includes('NaN'));
-const later=renderLiveDashboard(parts,data,[],{now,mapArea:'SE4',selectedTime:start+900});assert(later.includes(`data-solar-total="${2100+by('SE4',start+900).mw}"`),'Card follows selected interval');
-const other=renderLiveDashboard(parts,data,[],{now,mapArea:'NO1'});assert(!other.includes('data-solar-total='));assert(!other.includes('solar-model-bar'));
-const unavailable=renderLiveDashboard({...parts,solar:null},data,[],{now,mapArea:'SE4'});assert(!unavailable.includes('data-solar-total='));assert(unavailable.includes('Saknad modell visas inte som noll'));
+const later=renderLiveDashboard(parts,data,[],{now:displayNow,mapArea:'SE4',selectedTime:start+900});assert(later.includes(`data-solar-total="${2100+by('SE4',start+900).mw}"`),'Card follows selected interval');
+const other=renderLiveDashboard(parts,data,[],{now:displayNow,mapArea:'NO1'});assert(!other.includes('data-solar-total='));assert(!other.includes('solar-model-bar'));
+const unavailable=renderLiveDashboard({...parts,solar:null},data,[],{now:displayNow,mapArea:'SE4'});assert(!unavailable.includes('data-solar-total='));assert(unavailable.includes('Saknad modell visas inte som noll'));
 let calls=0;const original=globalThis.fetch;
 globalThis.fetch=async input=>{calls++;const u=new URL(input);assert.equal(u.origin,'https://api.open-meteo.com');assert.equal(u.searchParams.get('latitude').split(',').length,SOLAR_NODES.length);assert(!u.searchParams.has('securityToken'));return Response.json(weather());};
 try{

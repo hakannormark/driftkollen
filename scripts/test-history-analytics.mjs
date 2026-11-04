@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {compileHistory,selectedSeries,episodes,pearson,peakHours,renderHourlyAnalysis,historicalMap,focusPeriod,hourProductionChart,analysisTabs} from '../web/history-analytics.mjs';
 import {reactorResults,lossDominance,forecastCalendar} from '../web/reactor-results.mjs';
-import {HistoryController} from '../web/history-controller.mjs';
+import {HistoryController,expectedHistoryMonths} from '../web/history-controller.mjs';
 import fs from 'node:fs';
 import {observedRestart} from '../web/restart-observation.mjs';
 import {LIVE_AREA_CONFIG,LIVE_CONNECTIONS} from '../web/live-zones.mjs';
@@ -12,6 +12,8 @@ const start=Date.parse('2025-01-01T00:00Z')/1000;
 const zone=(values,capacity={B14:100,B19:100,B18:100})=>({fuels:['B14','B19','B18'],capacity,rows:values.map((v,i)=>[start+i*3600,1000-i*10,50-i*20,...v])});
 const month={format:1,month:'2025-01',from:start,to:start+5*3600,areas:{all:zone([[100,10,null],[90,0,null],[null,0,null],[0,10,null],[100,100,null]]),DK1:zone([[null,10,20],[null,20,20],[null,30,20],[null,40,20],[null,50,20]]),DK2:zone([[null,5,20],[null,5,20],[null,null,20],[null,5,20],[null,5,20]]),SE3:zone([[100,10,null],[90,0,null],[null,0,null],[0,10,null],[100,100,null]])},units:{plant:{name:'Plant',rows:[[start,0],[start+3600,100]]}},flows:{'SE3|DK1':[[start,50]]},checks:{}};
 const history=compileHistory([month]),f={from:start,to:start+18000,now:start+18000,fuel:'nuclear',unit:''};
+assert.equal(expectedHistoryMonths({from:start,to:Date.parse('2026-01-01T00:00Z')/1000,now:Date.parse('2026-11-04T00:00Z')/1000}),12,'An exclusive UTC year-end does not require an extra month');
+assert.equal(expectedHistoryMonths({from:Date.parse('2024-12-31T23:00Z')/1000,to:Date.parse('2025-12-31T23:00Z')/1000,now:Date.parse('2026-11-04T00:00Z')/1000}),13,'A Swedish calendar year overlaps thirteen UTC archive files');
 assert.equal(history.areas.DK[0].values.B18,40);assert.equal(history.areas.DK[2].values.B19,null,'Missing zone cannot become a national total');
 assert.equal(selectedSeries(history,f)[2].value,null);assert.equal(selectedSeries(history,{...f,unit:'plant',referenceMW:100})[0].value,0);
 const rows=[0,1,3,4].map((h,i)=>({start:start+h*3600,end:start+(h+1)*3600,value:0,reference:100}));assert.deepEqual(episodes(rows,.2).map(e=>e.hours),[2,2],'Missing hours split low-output episodes');assert.equal(episodes(rows,.2,{basis:'peak'}).length,0,'Zero observed peak cannot define a ratio');

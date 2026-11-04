@@ -15,6 +15,16 @@ Godkänd plan 4 november 2026: åtta analyser byggs in i befintlig navigation. P
 
 Grundupplösningen för analyserna är timmedel. En timme måste vara helt täckt av ursprungliga intervall. A03 tom punkt bryter täckning. Identiska överlapp förenas; motstridiga värden flaggas och den källserien används inte. Saknade kraftslag, generatorer, last eller flödesriktningar blir inte noll.
 
+Arkivdelarna följer UTC-månader. Ett svenskt kalenderår kan därför överlappa 13 delar: årets första svenska timme ligger i föregående UTC-år. Räknaren använder exklusiv slutgräns och avser filer för periodens täckning, inte antal färdiga svenska månader. Saknade äldre månader fylls på av serverjobben inom budgeten. En synlig analyssida kontrollerar katalogen var femte minut; detta startar ingen tung källimport från webbläsaren.
+
+## Fördröjd svensk förbrukning i liveläget
+
+Den 4 november 2026 jämfördes sparade A65-värden med ett senare direkt svar för samma kvart 18.00–18.15 svensk tid. Källan ändrade SE1 från 2 809 till 1 364 MW, SE2 från 6 271 till 1 699 MW, SE3 från 8 142 till 10 615 MW och SE4 från 1 069 till 2 743 MW. De stora hoppen fanns alltså redan i källan. Mönstret är förenligt med försenat flödesunderlag, men den interna orsaken hos uppgiftslämnaren är inte fastställd.
+
+Liveläget undantar därför de två senaste **rapporterade** timmarna av A65-förbrukningen för Sverige och SE1–SE4 från ordinarie kurva, kort, gemensamt tidsreglage och tillägget för egenanvänd solel. Gränsen förankras i det senaste publicerade förbrukningsintervallet, högst hämtningstiden och aktuell tid. Samma gamla svar får inte släppa fram de osäkra värdena enbart genom att bli äldre i cache. Två timmar är en visningsmarginal, ingen garanti för slutgiltiga äldre mätvärden.
+
+Produktionen fortsätter till senaste tillgängliga intervall. Varje kort anger sin egen tid. Ett aktivt val i graf eller reglage kopplar båda korten till samma gemensamma visade intervall. Senaste preliminära förbrukning finns i en separat uppfällbar tabell. Rådata, serverarkiv och JSON-export bevaras oförändrade; värden jämnas inte ut, interpoleras inte och ersätts inte med en egen flödesberäkning. Regeln införs inte för utländska serier utan motsvarande belägg. Historikens timserier ändras inte av livelägets visningsregel och kan fortsatt revideras av senare import.
+
 A44 väljer kontrakt A01 och klassificeringssekvens tom/1, DE/LU strikt 1. Andra auktionsrundor bevaras i råarkivet men blandas inte. Ett danskt exempel (3 november 2026 första leveranskvarten) jämfördes mot Energinet: DK1 221,90 EUR/MWh och DK2 226,14 EUR/MWh. Klassificeringssekvens 2 är en annan auktionsrunda, inte en rättad version.
 
 A68 är nettoeffekt enligt årsreferens 1 januari, inte historiskt exakt effekt under året. Svensk landserie gav ingen A68-träff för 2026; de fyra svenska elområdenas publicerade årsuppgifter används när de tillsammans täcker kraftslagets rapporterande områden. För 2025 finns landserie men regionala referenser kan saknas. Ingen nationell kapacitet kopieras ned till enskilda områden. Sol kan saknas i A68. Reaktorers anläggningsfaktor behåller tydligt märkt fast PRIS-referens där tidsvarierande referens saknas. EAF-livstidsvärden blir aldrig års-EAF.

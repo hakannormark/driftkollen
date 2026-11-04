@@ -1,5 +1,11 @@
 import {compileHistory,analysisTabs,renderHourlyAnalysis,historicalMap,hourlyProduction,focusPeriod} from './history-analytics.mjs';
 import {spinner,esc} from './ui.mjs';
+export function expectedHistoryMonths(f){
+ const from=Math.max(f.from,Date.UTC(2020,0,1)/1000),to=Math.min(f.to,f.now);
+ if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from)return 0;
+ const a=new Date(from*1000),b=new Date(to*1000-1);
+ return (b.getUTCFullYear()-a.getUTCFullYear())*12+b.getUTCMonth()-a.getUTCMonth()+1;
+}
 export class HistoryController{
  constructor({render,getFilters,getData,getEvents,showEvent,setArea,getPage}){Object.assign(this,{renderApp:render,getFilters,getData,getEvents,showEvent,setArea,getPage});this.state={view:'production',peak:'100',peakBasis:'area',threshold:.2,basis:'peak',comparison:'DK',comparisonFuel:'B18',lag:0,priceArea:'SE3',time:null,liveHistory:false,focus:null};this.cache=new Map();this.index=null;this.pending=false;this.failed=false;this.history=compileHistory([]);this.signature='';this.readySignature='';this.checkedAt=0;this.indexCheckedAt=0;}
  requiresHourlyProduction(){const f=this.getFilters(),first=Date.parse(this.getData()?.production?.[0]?.utc)/1000;return !f.unit&&(f.area!=='all'||Number.isFinite(first)&&f.from<first);}
@@ -7,7 +13,7 @@ export class HistoryController{
  markup(f,base){const tabs=analysisTabs(this.state.view);if(!this.required())return tabs+base;if(this.pending&&this.readySignature!==this.signature)return tabs+this.status();let body=this.state.view==='production'?hourlyProduction(this.history,f,f.area):renderHourlyAnalysis(this.history,f,{...this.state,area:f.area});return tabs+this.status()+body+this.focus(f);}
  liveMarkup(f){if(this.pending&&this.readySignature!==this.signature)return this.modeTabs()+this.status();return this.modeTabs()+this.status()+historicalMap(this.history,{...f,time:this.state.time,area:f.area})+this.focus(f);}
  modeTabs(){return `<nav class="analysis-tabs live-mode-tabs" aria-label="Tidsperspektiv"><button data-live-mode="now" class="${this.state.liveHistory?'':'active'}">Nu</button><button data-live-mode="history" class="${this.state.liveHistory?'active':''}">Historik</button></nav>`;}
- status(){const f=this.getFilters(),a=new Date(Math.max(f.from,Date.UTC(2020,0,1)/1000)*1000),b=new Date(Math.min(f.to,f.now)*1000),expected=Math.max(0,(b.getUTCFullYear()-a.getUTCFullYear())*12+b.getUTCMonth()-a.getUTCMonth()+1),partial=this.history.months.length<expected;return this.pending?`<div class="history-status">${spinner('Hämtar timhistorik')}</div>`:this.failed?'<div class="history-status warning">Timhistorik kunde inte hämtas. <button class="link-button" id="history-retry">Försök igen</button></div>':!this.history.months.length?'<div class="history-status">Timhistorik saknas för perioden.</div>':partial?`<div class="history-status"><span class="pill orange">Delvis underlag</span> ${this.history.months.length} av ${expected} arkivdelar hämtade. Analyserna gäller tillgängliga timmar.</div>`:'';}
+ status(){const expected=expectedHistoryMonths(this.getFilters()),partial=this.history.months.length<expected;return this.pending?`<div class="history-status">${spinner('Hämtar timhistorik')}</div>`:this.failed?'<div class="history-status warning">Timhistorik kunde inte hämtas. <button class="link-button" id="history-retry">Försök igen</button></div>':!this.history.months.length?'<div class="history-status">Timhistorik saknas för perioden. Historiken fylls på automatiskt från 2020 och sidan kontrollerar nya delar var femte minut.</div>':partial?`<div class="history-status"><span class="pill orange">Delvis underlag</span> ${this.history.months.length} av ${expected} månadsdelar för perioden finns. Historiken fylls på automatiskt; sidan kontrollerar nya delar var femte minut.</div>`:'';}
  focus(f){return this.state.focus?focusPeriod(this.history,this.getData(),this.getEvents(),f,{...this.state.focus,area:f.area}):'';}
  async ensure(force=false){
   if(!this.required()||this.pending)return;

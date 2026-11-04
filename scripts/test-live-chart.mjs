@@ -1,17 +1,42 @@
 import assert from 'node:assert/strict';
 import {loadChanges,liveSystemSelection,renderLiveDashboard} from '../web/live-dashboard.mjs';
 const now=Date.parse('2026-11-03T14:45Z')/1000;
-const rows=[2705,800,804].map((load,i)=>({start:now-(3-i)*900,end:now-(2-i)*900,values:[700],total:700,load}));
+const rows=[2705,800,804].map((load,i)=>({start:now-3*3600-(3-i)*900,end:now-3*3600-(2-i)*900,values:[700],total:700,load}));
 const changes=loadChanges(rows);assert.equal(changes.length,1);assert.equal(changes[0].previous,2705);assert.equal(changes[0].value,800);assert(Math.abs(changes[0].percent+70.4251386)<.0001);
 assert.equal(rows[1].load,800,'A warning never corrects or deletes the raw source value');
 assert.equal(loadChanges(rows.map((r,i)=>({...r,load:2000+i*10}))).length,0);
 assert.equal(loadChanges([{...rows[0],load:null},rows[1]]).length,0,'Gaps do not imply a jump');
 assert.equal(loadChanges([rows[0],{...rows[1],start:rows[1].start+900}]).length,0,'Only adjacent periods are compared');
 assert.equal(loadChanges([{...rows[0],load:1000},{...rows[1],load:0}])[0].value,0,'A reported zero remains visible');
-const system={area:'SE4',fetchedAt:now,rows,fuels:[{code:'B12',name:'Vattenkraft'}]};
+const recent=Array.from({length:8},(_,i)=>({start:now-(8-i)*900,end:now-(7-i)*900,values:[900],total:900,load:1100}));
+const system={area:'SE4',fetchedAt:now,rows:[...rows,...recent],fuels:[{code:'B12',name:'Vattenkraft'}]};
 let selected=liveSystemSelection(system,{now,hours:24,selectedTime:rows[0].start});assert.equal(selected.row,rows[0]);assert(selected.pinned);assert.equal(selected.common.length,3);
 const html=renderLiveDashboard({system},{reactors:[]},[],{mapArea:'SE4',now,selectedTime:rows[0].start});
 for(const row of rows)assert(html.includes(`data-live-interval="${row.start}"`));assert(html.includes('Kraftig förändring i rapporterad förbrukning'));assert(html.includes('stroke-dasharray="5 4"'));assert(html.includes('2705')===false||html.includes('2 705'));assert(!html.includes('NaN'));assert(!html.includes('undefined'));
 const gapRows=[rows[0],{...rows[1],total:null},rows[2]];
-const gapHtml=renderLiveDashboard({system:{...system,rows:gapRows}},{reactors:[]},[],{mapArea:'SE4',now});assert(!gapHtml.includes(`data-live-interval="${rows[1].start}"`),'Chart can only select the same complete observations as the slider');
+const gapHtml=renderLiveDashboard({system:{...system,rows:[...gapRows,...recent]}},{reactors:[]},[],{mapArea:'SE4',now});assert(!gapHtml.includes(`data-live-interval="${rows[1].start}"`),'Chart can only select the same complete observations as the slider');
 console.log('System chart: source values retained, clear anomaly flags, gap handling, clickable intervals and matching slider selection passed.');
+
+// Swedish A65 tails can temporarily resemble generation before exchange data
+// arrives. Retain the source, but quarantine it consistently in the live UI.
+const unstable={area:'SE4',fetchedAt:now,fuels:[{code:'B12',name:'Vattenkraft'}],rows:Array.from({length:32},(_,i)=>({start:now-(32-i)*900,end:now-(31-i)*900,values:[i<24?700:900],total:i<24?700:900,load:i<28?2800:1069}))};
+const original=JSON.stringify(unstable),safe=liveSystemSelection(unstable,{now,hours:24});
+assert.equal(safe.deferred.length,8);assert.equal(safe.row.end,now-7200);
+assert.equal(safe.row.load,2800);assert.equal(safe.rows.at(-1).load,null);assert.equal(safe.rows.at(-1).total,900,'Latest production stays visible');
+assert.equal(safe.changes.length,0,'The unstable tail no longer draws the apparent consumption collapse');
+assert.deepEqual(liveSystemSelection(unstable,{now:now+4*3600,hours:24}).deferred,safe.deferred,'An old cached tail does not become trustworthy just because the clock advances');
+assert.equal(JSON.stringify(unstable),original,'Source values and timestamps are immutable');
+const safeHtml=renderLiveDashboard({system:unstable},{reactors:[]},[],{mapArea:'SE4',now});
+assert(safeHtml.includes('Fördröjd förbrukningskurva'));assert(safeHtml.includes('Visa preliminära förbrukningsvärden'));assert(safeHtml.includes('1 069 MW'),'Source values remain inspectable in the disclosure');
+assert(!safeHtml.includes('Kraftig förändring i rapporterad förbrukning'));
+assert.match(safeHtml.split('Rapporterad förbrukning · SE4')[1],/metric-value">2 800/);
+assert.match(safeHtml.split('Rapporterad produktion · SE4')[1],/metric-value">900/);
+assert(!safeHtml.includes(`data-live-interval="${unstable.rows.at(-1).start}"`));
+assert(safeHtml.includes(`data-live-interval="${safe.row.start}"`),'Graph and slider offer the same eligible common intervals');
+for(const area of ['all','SE1','SE2','SE3','SE4'])assert.equal(liveSystemSelection({...unstable,area},{now,hours:24}).deferred.length,8);
+assert.equal(liveSystemSelection({...unstable,area:'NO1'},{now,hours:24}).deferred.length,0,'This observed Swedish issue does not impose an unverified policy on other countries');
+const short={...unstable,rows:unstable.rows.slice(-4)},shortHtml=renderLiveDashboard({system:short},{reactors:[]},[],{mapArea:'SE4',now});
+assert.equal(liveSystemSelection(short,{now,hours:24}).row,null);assert(shortHtml.includes('Äldre förbrukningsvärden saknas'));assert(!shortHtml.includes('data-solar-total='));
+const loadOnly={...short,rows:short.rows.map(r=>({...r,total:null,values:[null]}))},loadOnlyHtml=renderLiveDashboard({system:loadOnly},{reactors:[]},[],{mapArea:'SE4',now});assert(loadOnlyHtml.includes('Förbrukning finns bara som preliminära källvärden'));assert(loadOnlyHtml.includes('Visa preliminära förbrukningsvärden'),'The raw disclosure remains available when generation also failed');
+const zero=structuredClone(unstable);zero.rows[23].load=0;assert.equal(liveSystemSelection(zero,{now,hours:24}).row.load,0,'A genuine eligible zero is not hidden');
+console.log('Swedish live load: two reported hours deferred, frozen cache boundary, untouched raw values, fresh production, consistent graph/card/slider, and explicit raw disclosure passed.');
