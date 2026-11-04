@@ -15,6 +15,31 @@ try{
  console.log('Persistent Site bridge: real JSON, safe encoding, fixed-origin secret use, fallback, live reads and honest source-status rendering passed.');
 }finally{globalThis.fetch=original;}
 
+// A missed collection is different from a source request that failed.
+{
+ const base={configured:true,active:{createdAt:'2026-11-04T16:21Z'},runs:[{started_at:'2026-11-04T16:19Z',finished_at:'2026-11-04T16:21Z'}],kvWrites:{used:285,limit:500},sources:[
+  {source:'live',status:'ok',checked_at:'2026-11-04T16:21Z',successful_at:'2026-11-04T16:21Z'},
+  {source:'umm',status:'ok',checked_at:'2026-11-04T16:21Z',successful_at:'2026-11-04T16:21Z'},
+  {source:'entsoe',status:'ok',checked_at:'2026-11-04T07:48Z',successful_at:'2026-11-04T07:48Z',coverage_end:'2026-10-30'}]};
+ const now=Date.parse('2026-11-04T18:45Z')/1000;
+ const delayed=renderCollectionStatus(base,{now});
+ assert(delayed.includes('Automatisk hämtning är försenad'));
+ assert(delayed.includes('Liveläget: väntar på ny hämtning'));
+ assert(delayed.includes('Senaste hämtningarna lyckades'));
+ assert(delayed.includes('href="#method"'));
+ assert(!delayed.includes('källproblem'));
+ assert(!delayed.includes('Produktion per anläggning:'),'Normal D+5 production coverage is not an overdue daily collection');
+ assert.equal(renderCollectionStatus(base,{now:now-3600}),'','Healthy recent collection needs no warning banner');
+ const failed=renderCollectionStatus({...base,sources:[{...base.sources[0],status:'failed'}]},{now});
+ assert(failed.includes('Uppdatering med källproblem'));
+ assert(failed.includes('Liveläget: senaste hämtningen misslyckades'));
+ assert(!failed.includes('Senaste hämtningarna lyckades'));
+ const partial=renderCollectionStatus({...base,sources:[{...base.sources[0],status:'partial'}],kvWrites:{used:410,limit:500}},{now});
+ assert(partial.includes('Liveläget: senaste hämtningen var ofullständig'));
+ assert(partial.includes('skrivbudget börjar ta slut'),'Source issues must not hide the write-budget warning');
+ assert(!partial.includes('En eller flera källor behöver kontrolleras'));
+}
+
 // Keep a long-lived server fallback without granting it a day-long browser TTL.
 const priorCaches=globalThis.caches;let stored=null;const pending=[];
 globalThis.caches={default:{async match(){return stored?.clone();},async put(key,response){stored=response;}}};

@@ -20,6 +20,8 @@ Timjobbet prioriterar livedata före UMM och eventuell produktionshämtning. Eft
 
 Återhämtningen är inte en andra schemaläggare: om GitHub inte startar något jobb sker ingen bakgrundshämtning under luckan. Veckokontrollen har fortsatt sitt söndagsschema och omfattas inte av dygnsimportens upphämtningsregel. Tät, garanterad leverans skulle kräva en separat oberoende schemaläggare. Den nuvarande lösningen gör inga sådana tidslöften.
 
+Statusrutan skiljer mellan **försenad hämtning**, **ofullständig hämtning** och **misslyckad hämtning**, och namnger berörd källa. Försening mäts från senaste kontrollen: två timmar för live, tre för UMM och 36 timmar för dygnskällorna. Produktionskällornas normala publiceringsfördröjning räknas inte som ett insamlingsfel. En förseningsvarning efter en lyckad körning betyder att nästa kontroll dröjer, inte att den förra misslyckades. Länken till Metod & data visar alla källtider. Eventuell skrivbudgetvarning visas samtidigt med källproblemen.
+
 - UMM hämtas med överlapp och paginering. Händelser och versioner ersätts inte av ett trunkerat senastefönster. Ändrat innehåll inom samma version bevaras som separat rättning.
 - eSett hämtas igen för senaste 33 dagar. Hela svenska kalenderdygn används, inklusive korrekt UTC-gräns vid sommartid.
 - ENTSO-E A73 hämtas per UTC-dygn med överlapp på båda sidor av de svenska kalenderdygn som ersätts. Saknad data är inte noll. Försämrad täckning av tidigare kompletta dygn stoppar den produktionsutgåvan.
