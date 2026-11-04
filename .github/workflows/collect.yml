@@ -7,7 +7,7 @@ on:
         required: true
         default: umm
         type: choice
-        options: [hourly, umm, production, audit, live, verify-backup]
+        options: [hourly, daily, umm, production, audit, live, verify-backup]
   schedule:
     - cron: '17 * * * *'
     - cron: '43 3 * * 1-6'
@@ -36,19 +36,21 @@ jobs:
           node-version: '22'
       - name: Collect, archive, validate and publish
         env:
-          COLLECTION_KIND: ${{ inputs.kind || (github.event.schedule == '17 * * * *' && 'hourly' || github.event.schedule == '43 3 * * 0' && 'audit' || 'production') }}
+          COLLECTION_KIND: ${{ inputs.kind || (github.event.schedule == '17 * * * *' && 'hourly' || github.event.schedule == '43 3 * * 0' && 'audit' || 'daily') }}
         run: |
           case "$COLLECTION_KIND" in
             hourly)
               status=0
-              python3 scripts/collect.py umm || status=1
               node scripts/collect-live.mjs || status=1
+              python3 scripts/collect.py umm || status=1
+              python3 scripts/collect_due.py || status=1
               exit "$status"
               ;;
             audit)
               python3 scripts/collect.py audit
               python3 scripts/collect.py verify-backup
               ;;
+            daily) python3 scripts/collect_due.py ;;
             live) node scripts/collect-live.mjs ;;
             *) python3 scripts/collect.py "$COLLECTION_KIND" ;;
           esac

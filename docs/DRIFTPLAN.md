@@ -14,7 +14,11 @@ Sajten behöver inte byggas om eller publiceras när nya data kommer. `/api/snap
 
 ## Hämtningar
 
-`collect.yml` innehåller både manuell körning och aktiverade scheman, efter lyckade molnkörningar för UMM, produktion och live. UMM + live körs varje timme vid minut 17 UTC. Produktionshistorik körs kl. 03.43 UTC måndag–lördag; söndagens körning samma tid gör även full UMM-kontroll, en äldre produktionsmånad och arkivets återställningstest. Den faktiska workflowfilen är auktoritativ för tidpunkterna. GitHub kör cron i UTC; svenska klockslag flyttas vid sommartid. Scheman kan försenas eller utebli. De är inte en garanti för exakt minutleverans.
+`collect.yml` innehåller både manuell körning och aktiverade scheman, efter lyckade molnkörningar för UMM, produktion och live. UMM + live körs varje timme vid minut 17 UTC. Produktionshistorik körs kl. 03.43 UTC måndag–lördag; söndagens körning samma tid gör även full UMM-kontroll, en äldre produktionsmånad och arkivets återställningstest. Den faktiska workflowfilen är auktoritativ för tidpunkterna. GitHub kör cron i UTC; svenska klockslag flyttas vid sommartid. Scheman kan försenas eller utebli. De är inte en garanti för exakt minutleverans. Från 4 november kontrollerar varje timjobb dessutom om dygnets produktionshämtning saknas. Det görs mot båda produktionskällornas senaste lyckade hämtning, med dygnsgränsen 03.43 UTC. En utebliven morgonkörning hämtas därför ikapp vid nästa faktiska timkörning. När båda källorna kontrollerats efter gränsen hoppar senare ordinarie dags-/timjobb över samma dygnsimport. Manuellt val `production` gör fortfarande en uttrycklig omhämtning.
+
+Timjobbet prioriterar livedata före UMM och eventuell produktionshämtning. Efter misslyckad produktionshämtning gäller två timmars väntan före automatiskt nytt försök. En tung dygnsimport startar bara om minst 150 av Driftkollens 500 reserverade skrivningar återstår; annars rapporteras jobbet misslyckat och sparade data behålls. Serverns hårda gräns gäller även vid större rättningar som överstiger denna startmarginal. UMM och produktion får separata kör-ID:n inom samma GitHub-jobb, så att deras status inte skriver över varandra.
+
+Återhämtningen är inte en andra schemaläggare: om GitHub inte startar något jobb sker ingen bakgrundshämtning under luckan. Veckokontrollen har fortsatt sitt söndagsschema och omfattas inte av dygnsimportens upphämtningsregel. Tät, garanterad leverans skulle kräva en separat oberoende schemaläggare. Den nuvarande lösningen gör inga sådana tidslöften.
 
 - UMM hämtas med överlapp och paginering. Händelser och versioner ersätts inte av ett trunkerat senastefönster. Ändrat innehåll inom samma version bevaras som separat rättning.
 - eSett hämtas igen för senaste 33 dagar. Hela svenska kalenderdygn används, inklusive korrekt UTC-gräns vid sommartid.
@@ -54,6 +58,7 @@ GitHub-jobbens verkliga körtider och annan kontoanvändning måste följas. Ett
 - `cloudflare/wrangler.jsonc`: exakta resurs-ID:n, Worker och bindningar. Inga hemligheter.
 - `cloudflare/migrations/`: append-only SQL-migreringar för användarens datatjänst.
 - `cloudflare/data-worker.mjs`: autentiserat läs-/skriv-API, utgåvor och kvoter.
+- `scripts/collect_due.py`: budgetbegränsad upphämtning av missad dygnsimport.
 - `scripts/collect.py`, `scripts/collector.py`: historikimport, normalisering, arkivering och verifiering.
 - `scripts/collect-live.mjs`: oberoende insamling av livelägets data.
 - `.github/workflows/collect.yml`: manuell och schemalagd molnkörning, med läsbehörighet till repot.

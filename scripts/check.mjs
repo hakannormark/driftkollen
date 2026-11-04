@@ -5,6 +5,7 @@ const run=(cmd,args)=>{const r=spawnSync(cmd,args,{cwd,stdio:'inherit'});if(r.er
 for(const test of ['analytics','forecast-summary','incident-bars','production','unit-production','production-breakdown','reactor-year','reactor-production','capacity','method','live-map','live-prices','live-chart','live-scope','solar','data-worker','data-service','live'])run(process.execPath,[`scripts/test-${test}.mjs`]);
 run('python3',['-m','unittest','discover','-s','scripts','-p','test_entsoe.py']);
 run('python3',['-m','unittest','discover','-s','scripts','-p','test_collector.py']);
+run('python3',['-m','unittest','discover','-s','scripts','-p','test_collect_due.py']);
 run('bash',['scripts/build.sh']);
 run(process.execPath,['scripts/test-worker.mjs']);
 run(process.execPath,['scripts/validate-artifact.mjs']);

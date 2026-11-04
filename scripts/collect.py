@@ -202,7 +202,7 @@ def main():
         backend=Backend();release=backend.get('/v1/manifest');restored=backend.restore(release)
         if fingerprint(restored)!=fingerprint(backend.snapshot()):raise SystemExit('Backup reconstruction mismatch')
         print('Independent reconstruction from immutable archive parts matches the published snapshot.');return
-    backend=Backend();started=iso_now();runid=os.environ.get('GITHUB_RUN_ID',uuid.uuid4().hex)+'-'+os.environ.get('GITHUB_RUN_ATTEMPT','1')
+    backend=Backend();started=iso_now();runid=os.environ.get('GITHUB_RUN_ID',uuid.uuid4().hex)+'-'+os.environ.get('GITHUB_RUN_ATTEMPT','1')+'-'+args.kind
     run={'id':runid,'kind':args.kind,'startedAt':started,'status':'running'}
     try:
         backend.post('/v1/run',run)
