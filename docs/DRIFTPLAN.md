@@ -10,7 +10,7 @@ Användaren valde 2026-11-03 en lösning utan R2. R2 har inte aktiverats. Den ti
 - **Workers KV `driftkollen-data`:** komprimerade källsvar, normaliserade arkivdelar och de sju senaste materialiserade läskopiorna.
 - **Privat GitHub-repo:** källkod, SQL-migreringar och schemalagda Linuxjobb. Importerade driftdata skrivs till Cloudflare, inte som återkommande Git-commits eller kortlivade Actions-artifacts.
 
-Sajten behöver inte byggas om eller publiceras när nya data kommer. `/api/snapshot` hämtar den godkända datautgåvan på servern. Den egna datatjänsten levererar gzip som binär fil med en separat formatmarkering; Sites-servern avkodar till verklig JSON före svaret till webbläsaren. Därmed återinförs inte felet med gzip-byte som tolkas som JSON. En senast godkänd servercache används vid fel; utan den finns den daterade inbäddade reservhistoriken.
+Sajten behöver inte byggas om eller publiceras när nya data kommer. `/api/snapshot` hämtar den godkända datautgåvan på servern. Den egna datatjänsten levererar gzip som binär fil med en separat formatmarkering; Sites-servern avkodar till verklig JSON före svaret till webbläsaren. Därmed återinförs inte felet med gzip-byte som tolkas som JSON. Webbläsaren hämtar historiken utan att återanvända en tidigare dygnscachad startläsning. API-svaret har högst fem minuters klientcache; den interna reservkopian kan finnas i ett dygn och kontrolleras mot datatjänsten efter fem minuter. En senast godkänd servercache används vid fel; utan den finns den daterade inbäddade reservhistoriken.
 
 ## Hämtningar
 
