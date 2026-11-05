@@ -29,6 +29,12 @@ Daglig omhämtning av oktober och november använde ytterligare 5 respektive 2 s
 
 Vid starten fanns 28 av 83 timmånader (augusti 2024–november 2026); 55 äldre månader återstod. Engångspåfyllningen behandlar dessa från nyare till äldre. En behandlad månad är inte bevis på fullständiga serier: no-data, saknade kraftslag och tidigare publiceringsluckor kan kvarstå.
 
+Den ordinarie Cloudflare-timern startade utan manuell dispatch ett historikjobb kl. 10.00 UTC: [42007004706](https://github.com/hakannormark/driftkollen/actions/runs/42007004706). Den första nya månaden, juli 2024, publicerades och status ökade till 29 av 83. Publicerade Metod & data kontrollerades i webbläsaren: veckodelarna visades som klara och historikens antal/återstående månader samt aktiv automatisk påfyllning var direkt synliga.
+
+Juli 2024 lästes även tillbaka från den beständiga månadsfilen: 744 unika, jämnt fördelade UTC-timmar med nationell last i alla 744 timmar, 18 områdesposter och 33 anläggningsposter. Detta verifierar inte full täckning i samtliga andra serier. Metadata innehöll 154 källkontrollsummor. Efter att juni också publicerats fanns 30 av 83 månader, dagens räknare var 150 av 500 och arkivet cirka 231 MB. Den extra påfyllningen var fortsatt aktiverad.
+
+Månadsindex och status läser endast små sammanställningsfält. Fulla källreferenser och kontrollsummor hämtas separat för den enskilda månad som importören återkontrollerar. Därmed växer inte varje vanligt statusanrop med arkivets fulla kontrollsummemetadata.
+
 ## Tester
 
 `npm test` täcker bland annat serverstyrda reserver, UTC-dygnsgräns, att live kan skriva efter att lågprioriterad budget stoppats, parallella skribenter, bibehållna veckocheckpunkter, budget- och tidspauser, oberoende dispatch och automatisk avstängning av engångspåfyllning. Regressionstester täcker produktionskontroll före eSetts täckning, exakt snapshot-bas, återanvändning av arkivdelar och oförändrade historiska källvärden. Befintliga analyser, livegrafer, källreserv och publiceringsartefakt ingår också.

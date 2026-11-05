@@ -140,10 +140,11 @@ def main():
         if count>=args.max_months:break
         quota=backend.get('/v1/budget?class='+os.environ['DRIFT_WORK_CLASS'])
         if quota['available']<8:print('History paused; writes reserved for live and daily production.',flush=True);raise SystemExit(75)
-        previous=None
+        previous=None;previous_meta=None
         if month in known:
             previous=json.loads(gzip.decompress(backend.request('/v1/history?month='+month)))
-        try:collect_month(month,backend,token,previous,known.get(month))
+            previous_meta=backend.get('/v1/history-meta?month='+month)
+        try:collect_month(month,backend,token,previous,previous_meta)
         except (SafeError,ValueError) as e:
             if str(e)=='budget_deferred':print('History paused by server priority budget; uploaded parts remain reusable.',flush=True);raise SystemExit(75)
             failures.append(month);backend.post('/v1/history-failure',{'month':month});print(json.dumps({'month':month,'status':'failed','error':'history_month_unavailable'}),flush=True)

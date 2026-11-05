@@ -55,6 +55,8 @@ Skrivaren läser alltid exakt den helkopia som hör till dess utgåvemanifest, i
 
 Timarkivets metadata sparar även semantiska kontrollsummor per källserie. Om samtliga normaliserade värden och källstatusar är oförändrade återanvänds tidigare råunderlag, även om leverantörens XML har en ny genereringstid. Den nya kontrolltiden och `rawReused` registreras. Ändrade observationer eller källstatusar skapar nytt underlag. Äldre månadsdelar utan kontrollsummor får en första ny arkivering innan återanvändning kan ske. Detta begränsar onödiga kopior, men är ingen policy för obegränsad lagring: nya mätningar och verkliga rättningar ökar fortfarande arkivet.
 
+`/v1/history-index` innehåller bara månadsgränser, kontrolltid, områden och källtäckning. Importören läser fulla referenser och kontrollsummor via `/v1/history-meta?month=YYYY-MM` för just den månad som kontrolleras igen. Status- och besöksanrop behöver därmed inte avkoda hela arkivets växande metadata i Workerns CPU-budget.
+
 ## Gratisutrymme och gränser
 
 Workers KV Free omfattar enligt aktuell dokumentation 1 GB lagring, 100 000 läsningar och 1 000 skrivningar per UTC-dygn. Gränserna delas med annan användning i kontot. Implementationen stoppar nya arkivobjekt vid **800 MB** och reserverar högst **500 nya KV-skrivningar per UTC-dygn** från 2026-11-04. En misslyckad reserverad skrivning räknas konservativt. Oförändrade objekt återanvänds utan KV-skrivning. Gränsen gäller enbart Driftkollen; den lämnar 500 skrivningar för annan kontoanvändning men kan inte garantera att andra appar håller sig inom den marginalen. Ingen betalplan eller automatisk uppgradering aktiveras.
