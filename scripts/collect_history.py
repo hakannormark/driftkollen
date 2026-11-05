@@ -113,7 +113,7 @@ def collect_month(month, backend, token, previous=None):
     print(json.dumps({'month':month,'status':'published','sourcesOK':sum(v=='ok' for v in checks.values()),'sourcesTotal':len(checks)}),flush=True)
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--months');p.add_argument('--max-months',type=int,default=1);p.add_argument('--refresh',action='store_true');args=p.parse_args();backend=Backend();token=os.environ['ENTSOE_TOKEN'].strip();index=backend.get('/v1/history-index');known={m['month']:m for m in index['months']};delayed={m['month'] for m in index.get('failures',[]) if dt.datetime.fromisoformat(m['retryAfter'])>dt.datetime.now(UTC)}
+    p=argparse.ArgumentParser();p.add_argument('--months');p.add_argument('--max-months',type=int,default=1);p.add_argument('--refresh',action='store_true');args=p.parse_args();os.environ.setdefault('DRIFT_WORK_CLASS','history');backend=Backend();token=os.environ['ENTSOE_TOKEN'].strip();index=backend.get('/v1/history-index');known={m['month']:m for m in index['months']};delayed={m['month'] for m in index.get('failures',[]) if dt.datetime.fromisoformat(m['retryAfter'])>dt.datetime.now(UTC)}
     now=dt.datetime.now(UTC);months=[f'{y}-{m:02}' for y in range(2020,now.year+1) for m in range(1,13) if (y,m)<=(now.year,now.month)]
     if args.months:
         left,right=args.months.split(':') if ':' in args.months else (args.months,args.months);months=[m for m in months if left<=m<=right]
@@ -126,13 +126,14 @@ def main():
     count=0;failures=[]
     for month in months:
         if count>=args.max_months:break
-        quota=backend.get('/v1/status')['kvWrites']
-        if quota['limit']-quota['used']<170:print('History paused to preserve the live and daily import budget.');break
+        quota=backend.get('/v1/budget?class='+os.environ['DRIFT_WORK_CLASS'])
+        if quota['available']<8:print('History paused; writes reserved for live and daily production.',flush=True);raise SystemExit(75)
         previous=None
         if month in known:
             previous=json.loads(gzip.decompress(backend.request('/v1/history?month='+month)))
         try:collect_month(month,backend,token,previous)
-        except (SafeError,ValueError):
+        except (SafeError,ValueError) as e:
+            if str(e)=='budget_deferred':print('History paused by server priority budget; uploaded parts remain reusable.',flush=True);raise SystemExit(75)
             failures.append(month);backend.post('/v1/history-failure',{'month':month});print(json.dumps({'month':month,'status':'failed','error':'history_month_unavailable'}),flush=True)
         count+=1
     if failures:raise SystemExit(1)

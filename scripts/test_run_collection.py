@@ -1,0 +1,51 @@
+import datetime as dt
+import unittest
+from unittest.mock import Mock
+from types import SimpleNamespace
+from run_collection import Runner,weekly_cycle,next_older_month,tasks_for_cycle
+from collector import UTC
+
+
+class CollectionCoordinatorTests(unittest.TestCase):
+    def test_weekly_boundary_and_rotation_advance_only_from_saved_cursor(self):
+        self.assertEqual(weekly_cycle(dt.datetime(2026,11,8,3,42,tzinfo=UTC)),'2026-11-01')
+        self.assertEqual(weekly_cycle(dt.datetime(2026,11,8,3,43,tzinfo=UTC)),'2026-11-08')
+        now=dt.datetime(2026,11,5,8,tzinfo=UTC)
+        self.assertEqual(next_older_month(None,now),'2015-01')
+        self.assertEqual(next_older_month('2015-12',now),'2016-01')
+        self.assertEqual(next_older_month('2026-09',now),'2015-01')
+        tasks=tasks_for_cycle(now,None,{'months':[{'month':'2025-01','fetchedAt':'2026-11-01T00:00Z'}]})
+        self.assertEqual(len(tasks),6)
+        self.assertEqual(len(set(t['id'] for t in tasks)),6)
+
+    def test_unavailable_lease_starts_no_import_and_does_not_release_other_owner(self):
+        b=Mock();b.post.return_value={'acquired':False};command=Mock();r=Runner(b,command=command)
+        self.assertEqual(r.run('history'),0);command.assert_not_called();self.assertEqual(b.post.call_count,1)
+
+    def test_history_budget_protects_core_and_resumes_without_failed_source(self):
+        b=Mock();b.post.return_value={'acquired':True};b.get.return_value={'available':0,'protectedWrites':{'live':100}}
+        command=Mock();r=Runner(b,command=command)
+        self.assertEqual(r.run('history',max_months=5),0);command.assert_not_called()
+        self.assertEqual(b.post.call_args.args[1]['action'],'release')
+
+    def test_subprocess_gets_priority_without_putting_credentials_in_arguments(self):
+        b=Mock();b.post.return_value={'acquired':True};command=Mock(return_value=SimpleNamespace(returncode=0));r=Runner(b,command=command)
+        self.assertEqual(r.execute(['collect.py','production'],'production'),0)
+        self.assertEqual(command.call_args.kwargs['env']['DRIFT_WORK_CLASS'],'production')
+        self.assertEqual(command.call_args.args[0][-1],'production')
+
+    def test_failed_stage_is_checkpointed_and_unrelated_checks_continue(self):
+        b=Mock();b.post.return_value={'acquired':True}
+        tasks=[{'id':'2026-11-01.verify-backup','kind':'verify-backup','cycle':'2026-11-01','status':'pending'}, {'id':'2026-11-01.history-refresh','kind':'history-refresh','cycle':'2026-11-01','month':'2025-01','status':'pending'}]
+        def get(path):
+            if path=='/v1/maintenance':return {'tasks':tasks}
+            if path=='/v1/history-index':return {'months':[]}
+            return {'available':200,'used':10}
+        b.get.side_effect=get;command=Mock(side_effect=[SimpleNamespace(returncode=1),SimpleNamespace(returncode=0)])
+        r=Runner(b,command=command);r.maintenance(max_tasks=2)
+        self.assertTrue(r.failed);self.assertEqual(command.call_count,2)
+        statuses=[c.args[1]['status'] for c in b.post.call_args_list if c.args[0]=='/v1/maintenance']
+        self.assertIn('failed',statuses);self.assertIn('succeeded',statuses)
+
+
+if __name__=='__main__':unittest.main()

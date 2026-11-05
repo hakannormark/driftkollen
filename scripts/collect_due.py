@@ -32,7 +32,7 @@ def production_decision(status, now):
     # Leave room for the archive parts of an ordinary daily import. The server
     # independently enforces its hard cap if an unusually large correction occurs.
     quota = status.get('kvWrites')
-    if quota and quota['limit'] - quota['used'] < 150:
+    if quota and quota.get('productionAvailable',quota['limit'] - quota['used']) < 150:
         return 'write_budget_low'
     return 'due'
 

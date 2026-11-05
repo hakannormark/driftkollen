@@ -43,6 +43,10 @@ def http(url,*,data=None,method=None,headers=None,limit=25000000):
                 if len(result)>limit:raise SafeError('response_too_large')
                 return result
         except urllib.error.HTTPError as e:
+            if e.code in (429,507):
+                try:reason=json.loads(e.read(2048)).get('error')
+                except (ValueError,OSError):reason=None
+                if reason in ('priority_budget_reserved','daily_write_budget_reached','archive_budget_reached'):raise SafeError('budget_deferred') from None
             if e.code in (429,500,502,503,504) and attempt<2:time.sleep(2**(attempt+1));continue
             raise SafeError('http_'+str(e.code)) from None
         except (urllib.error.URLError,TimeoutError,HTTPException,OSError):
@@ -55,7 +59,7 @@ class Backend:
         self.base=os.environ['DRIFT_DATA_URL'].rstrip('/');self.token=os.environ['DRIFT_WRITE_TOKEN'];self.raw_keys=[];self.source_hashes={}
         if not self.base.startswith('https://') or not self.token:raise SafeError('backend_not_configured')
     def request(self,path,data=None,method=None,headers=None):
-        h={'Authorization':'Bearer '+self.token,**(headers or {})}
+        h={'Authorization':'Bearer '+self.token,'X-Drift-Work-Class':os.environ.get('DRIFT_WORK_CLASS','maintenance'),**(headers or {})}
         if data is not None and not isinstance(data,bytes):data=encoded(data);h['Content-Type']='application/json'
         return http(self.base+path,data=data,method=method,headers=h)
     def get(self,path):return json.loads(self.request(path))
@@ -122,10 +126,13 @@ def collect_umm(backend,snapshot,*,audit=False):
     if not records:raise SafeError('umm_empty_response')
     return merge_umm(snapshot,list(records.values()))
 
-def collect_production(backend,snapshot,*,audit=False):
+def collect_production(backend,snapshot,*,audit=False,month=None):
     today=dt.datetime.now(SE).date();start=today-dt.timedelta(days=33)
     # Weekly runs additionally revisit one older month, rotated across the archive.
     windows=[(start,today)]
+    if month:
+        y,m=map(int,month.split('-'));left=dt.date(y,m,1)
+        windows=[(left,dt.date(y+(m==12),m%12+1,1))]
     if audit:
         months=(today.year-2015)*12+today.month-1;offset=(today.isocalendar().week+today.year*52)%max(months,1)
         month=dt.date(2015+offset//12,offset%12+1,1);next_month=dt.date(month.year+(month.month==12),month.month%12+1,1)
@@ -197,7 +204,9 @@ def publish(backend,snapshot,previous,manifest,changed,kind):
     return release
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('kind',choices=['bootstrap','umm','production','audit','verify-backup']);args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('kind',choices=['bootstrap','umm','production','audit','verify-backup','umm-audit','production-history']);parser.add_argument('--month');args=parser.parse_args()
+    os.environ.setdefault('DRIFT_WORK_CLASS',{'umm':'umm','production':'production'}.get(args.kind,'maintenance'))
+    if args.kind=='production-history' and (not args.month or not __import__('re').fullmatch(r'20\d\d-(0[1-9]|1[0-2])',args.month)):raise SystemExit('A valid --month is required')
     if args.kind=='verify-backup':
         backend=Backend();release=backend.get('/v1/manifest');restored=backend.restore(release)
         if fingerprint(restored)!=fingerprint(backend.snapshot()):raise SystemExit('Backup reconstruction mismatch')
@@ -222,10 +231,10 @@ def main():
         else:
             manifest=backend.get('/v1/manifest');backend.source_hashes=manifest.get('sourceHashes',{});previous=backend.snapshot();snapshot=copy.deepcopy(previous)
             changed=set()
-            if args.kind in ('umm','audit'):snapshot,changed,revisions=collect_umm(backend,snapshot,audit=args.kind=='audit')
-            if args.kind in ('production','audit'):snapshot=collect_production(backend,snapshot,audit=args.kind=='audit')
+            if args.kind in ('umm','audit','umm-audit'):snapshot,changed,revisions=collect_umm(backend,snapshot,audit=args.kind in ('audit','umm-audit'))
+            if args.kind in ('production','audit','production-history'):snapshot=collect_production(backend,snapshot,audit=args.kind=='audit',month=args.month)
             # Unchanged UMM checks do not create another full snapshot.
-            if args.kind=='umm' and not changed:
+            if args.kind in ('umm','umm-audit') and not changed:
                 backend.post('/v1/checks',{'runId':runid,'checks':[{'source':'umm','checkedAt':iso_now(),'coverageEnd':dt.datetime.fromtimestamp(snapshot['meta']['lastPublication'],UTC).isoformat(),'status':'ok'}]})
                 backend.post('/v1/run',{**run,'status':'succeeded','finishedAt':iso_now(),'summary':{'unchanged':True}});print('UMM checked; no new or corrected versions.');return
             changed=[t for t in snapshot['threads'] if t['id'] in changed]
@@ -233,18 +242,19 @@ def main():
         if revisions:
             raw_bundle=backend.archive({'rawKeys':list(dict.fromkeys(backend.raw_keys))},'seed')
             backend.revisions([{**r,'rawKey':raw_bundle,'retrievedAt':iso_now()} for r in revisions])
-        sources=['umm','esett','entsoe'] if args.kind in ('bootstrap','audit') else ['umm'] if args.kind=='umm' else ['esett','entsoe']
+        sources=[] if args.kind=='production-history' else ['umm','esett','entsoe'] if args.kind in ('bootstrap','audit') else ['umm'] if args.kind in ('umm','umm-audit') else ['esett','entsoe']
         backend.post('/v1/checks',{'runId':runid,'checks':[{'source':s,'checkedAt':iso_now(),'status':'seed' if args.kind=='bootstrap' else 'ok','coverageEnd':dt.datetime.fromtimestamp(snapshot['meta']['lastPublication'],UTC).isoformat() if s=='umm' else snapshot['meta']['productionLast'] if s=='esett' else snapshot['unitProduction']['meta']['lastDate']} for s in sources]})
         backend.post('/v1/run',{**run,'status':'succeeded','finishedAt':iso_now(),'summary':{'release':release['id'],'counts':release['counts']}})
         print(json.dumps({'status':'succeeded','kind':args.kind,'release':release['id'],'counts':release['counts']}))
     except Exception as e:
         safe=str(e) if isinstance(e,(SafeError,ValueError)) and str(e).replace('_','').isalnum() else 'collection_failed'
         try:
-            sources=['umm'] if args.kind=='umm' else ['esett','entsoe'] if args.kind=='production' else ['umm','esett','entsoe']
-            backend.post('/v1/checks',{'runId':runid,'checks':[{'source':s,'checkedAt':iso_now(),'status':'failed','error':safe if safe.replace('_','').isalpha() else 'collection_failed'} for s in sources]})
-            backend.post('/v1/run',{**run,'status':'failed','finishedAt':iso_now(),'summary':{'error':safe}})
+            sources=[] if args.kind=='production-history' else ['umm'] if args.kind in ('umm','umm-audit') else ['esett','entsoe'] if args.kind=='production' else ['umm','esett','entsoe']
+            status='deferred' if safe=='budget_deferred' else 'failed'
+            backend.post('/v1/checks',{'runId':runid,'checks':[{'source':s,'checkedAt':iso_now(),'status':status,'error':safe if safe.replace('_','').isalpha() else 'collection_failed'} for s in sources]})
+            backend.post('/v1/run',{**run,'status':status,'finishedAt':iso_now(),'summary':{'error':safe}})
         except Exception:pass
         print('Collection failed: '+safe+' ['+type(e).__name__+']',file=sys.stderr)
-        print('Safe diagnostic frames:',json.dumps([{'file':Path(f.filename).name,'function':f.name,'line':f.lineno} for f in traceback.extract_tb(e.__traceback__)]),file=sys.stderr);raise SystemExit(1) from None
+        print('Safe diagnostic frames:',json.dumps([{'file':Path(f.filename).name,'function':f.name,'line':f.lineno} for f in traceback.extract_tb(e.__traceback__)]),file=sys.stderr);raise SystemExit(75 if safe=='budget_deferred' else 1) from None
 
 if __name__=='__main__':main()

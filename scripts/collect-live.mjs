@@ -4,7 +4,7 @@ import {fetchLivePart,livePartScore} from '../worker/live-data.mjs';
 const base=process.env.DRIFT_DATA_URL,token=(process.env.DRIFT_WRITE_TOKEN||'').trim(),entsoe=(process.env.ENTSOE_TOKEN||'').trim();
 if(base!=='https://driftkollen-data.hakan-normark.workers.dev'||!token||!entsoe)throw Error('Collector credentials are not configured');
 const id=(process.env.GITHUB_RUN_ID||crypto.randomUUID())+'-'+(process.env.GITHUB_RUN_ATTEMPT||'1')+'-live',startedAt=new Date().toISOString();
-async function api(path,data,method='POST',extra={}){const r=await fetch(base+path,{method,headers:{Authorization:'Bearer '+token,'User-Agent':'Driftkollen/1.0',...(data?{'Content-Type':'application/json'}:{}),...extra},...(data?{body:data instanceof Uint8Array?data:JSON.stringify(data)}:{}),redirect:'error',signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('storage_request_failed');return r;}
+async function api(path,data,method='POST',extra={}){const r=await fetch(base+path,{method,headers:{Authorization:'Bearer '+token,'User-Agent':'Driftkollen/1.0','X-Drift-Work-Class':'live',...(data?{'Content-Type':'application/json'}:{}),...extra},...(data?{body:data instanceof Uint8Array?data:JSON.stringify(data)}:{}),redirect:'error',signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('storage_request_failed');return r;}
 const run={id,kind:'live',startedAt,status:'running'};await api('/v1/run',run);
 const tasks=[...['all','SE1','SE2','SE3','SE4'].map(area=>['system',area]),['flows','all'],['prices','all'],['solar','all'],['operators','all']];
 let succeeded=0;const failures=[];
