@@ -17,7 +17,8 @@ export function renderCollectionStatus(d,{details=false,now=Date.now()/1000}={})
  if(d.status==='unavailable')return '<div class="collection-status warning" role="status">Insamlingsstatus kunde inte hämtas. Kontrollera datumen vid respektive källa; äldre sparade data kan visas.</div>';
  const sources=d.sources||[],issues=sources.map(s=>sourceIssue(s,now)).filter(Boolean),bad=issues.length>0,onlyDelayed=bad&&issues.every(s=>s.kind==='delayed'),latest=d.runs?.[0],storage=d.archive?.bytes||0,quota=d.kvWrites,quotaWarning=quota?.used>=quota?.limit*.8;
  if(!details&&!bad&&!quotaWarning)return '';
- const title=onlyDelayed?'Automatisk hämtning är försenad':bad?'Uppdatering med källproblem':'Automatiska uppdateringar';
+ const onlyDeferred=bad&&issues.every(s=>s.kind==='deferred');
+ const title=onlyDeferred?'Hämtning väntar på skrivbudget':onlyDelayed?'Automatisk hämtning är försenad':bad?'Uppdatering med källproblem':'Automatiska uppdateringar';
  const messages=issues.map(s=>s.text);
  if(onlyDelayed)messages.push('Senaste hämtningarna lyckades. Nästa schemalagda körning inväntas.');
  if(quotaWarning)messages.push('Driftkollens skrivbudget börjar ta slut');

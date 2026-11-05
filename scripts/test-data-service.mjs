@@ -41,6 +41,12 @@ try{
 }
 
 // Keep a long-lived server fallback without granting it a day-long browser TTL.
+{
+ const detail=renderCollectionStatus({configured:true,sources:[],history:{months:28,target:83,missing:55},maintenance:[{kind:'umm-audit',cycle:'2026-11-01',status:'deferred',retry_after:'2026-11-05T12:00Z',updated_at:'2026-11-05T10:00Z'}],scheduler:{status:'dispatched',checkedAt:'2026-11-05T09:20Z'},kvWrites:{used:100,limit:500,reserved:200,historyAvailable:200,protectedWrites:{live:150,umm:50}}},{details:true});
+ assert(detail.includes('28 av 83'));assert(detail.includes('55 återstår'));assert(detail.includes('En hämtad månad kan ha luckor'));assert(detail.includes('Uppskjuten · återupptas automatiskt'));assert(detail.includes('inte att hämtningen är klar'));assert(detail.includes('200 skrivningar skyddas'));
+ const deferred=renderCollectionStatus({configured:true,sources:[{source:'entsoe',status:'deferred'}]});assert(deferred.includes('Hämtning väntar på skrivbudget'));assert(!deferred.includes('källproblem'));
+ assert(!detail.includes('undefined'));assert(!detail.includes('NaN'));
+}
 const priorCaches=globalThis.caches;let stored=null;const pending=[];
 globalThis.caches={default:{async match(){return stored?.clone();},async put(key,response){stored=response;}}};
 try{

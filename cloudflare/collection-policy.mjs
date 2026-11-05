@@ -40,10 +40,10 @@ export async function dispatchCollection(env,{now=Date.now(),fetcher=fetch}={}){
  try{
   const response=await fetcher('https://api.github.com/repos/hakannormark/driftkollen/actions/workflows/collect.yml/dispatches',{
    method:'POST',headers:{Authorization:'Bearer '+env.GITHUB_DISPATCH_TOKEN,'User-Agent':'Driftkollen-scheduler','Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'},
-   body:JSON.stringify({ref:'main',inputs:{kind:'hourly'}}),redirect:'error',signal:AbortSignal.timeout(15000)
+   body:JSON.stringify({ref:'main',inputs:{kind:'hourly'}}),redirect:'manual',signal:AbortSignal.timeout(15000)
   });
   result={status:response.status===204?'dispatched':'failed',checkedAt:new Date(now).toISOString(),...(response.status!==204?{httpStatus:response.status}:{})};
- }catch{result={status:'failed',checkedAt:new Date(now).toISOString()};}
+ }catch(e){result={status:'failed',checkedAt:new Date(now).toISOString(),reason:e.name==='TimeoutError'?'dispatch_timeout':'dispatch_unavailable'};}
  await env.DB.prepare("INSERT INTO state(key,value) VALUES ('scheduler:status',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(result)).run();
  return result;
 }

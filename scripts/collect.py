@@ -56,7 +56,7 @@ def http(url,*,data=None,method=None,headers=None,limit=25000000):
 
 class Backend:
     def __init__(self):
-        self.base=os.environ['DRIFT_DATA_URL'].rstrip('/');self.token=os.environ['DRIFT_WRITE_TOKEN'];self.raw_keys=[];self.source_hashes={}
+        self.base=os.environ['DRIFT_DATA_URL'].rstrip('/');self.token=os.environ['DRIFT_WRITE_TOKEN'];self.raw_keys=[];self.source_hashes={};self.known_keys=set()
         if not self.base.startswith('https://') or not self.token:raise SafeError('backend_not_configured')
     def request(self,path,data=None,method=None,headers=None):
         h={'Authorization':'Bearer '+self.token,'X-Drift-Work-Class':os.environ.get('DRIFT_WORK_CLASS','maintenance'),**(headers or {})}
@@ -68,10 +68,21 @@ class Backend:
         raw=value if isinstance(value,bytes) else encoded(value)
         compressed=bytearray(gzip.compress(raw,compresslevel=9,mtime=0));compressed[9]=3;compressed=bytes(compressed);digest=hashlib.sha256(compressed).hexdigest();key=f'{prefix}/{digest}.{suffix}'
         if len(compressed)>8000000:raise SafeError('upload_too_large')
-        self.request('/v1/blob?'+urllib.parse.urlencode({'key':key}),compressed,method='PUT',headers={'Content-Length':str(len(compressed)),'X-Content-SHA256':digest})
+        if key not in self.known_keys:
+            self.request('/v1/blob?'+urllib.parse.urlencode({'key':key}),compressed,method='PUT',headers={'Content-Length':str(len(compressed)),'X-Content-SHA256':digest})
+            self.known_keys.add(key)
         if prefix=='raw':self.raw_keys.append(key)
         return key
-    def snapshot(self):return json.loads(gzip.decompress(self.request('/v1/snapshot')))
+    def snapshot(self,manifest=None):
+        path='/v1/blob?'+urllib.parse.urlencode({'key':manifest['snapshotKey']}) if manifest else '/v1/snapshot'
+        return json.loads(gzip.decompress(self.request(path)))
+    def prime(self,manifest):
+        # Published immutable parts need no repeated PUT/SQL lookup. This avoids
+        # hundreds of round trips on every UMM update, preserving Actions minutes.
+        key=manifest['partsKey'];parts=json.loads(gzip.decompress(self.request('/v1/blob?'+urllib.parse.urlencode({'key':key}))))
+        self.known_keys.update([key,manifest['snapshotKey'],*manifest.get('rawKeys',[])])
+        for field in ('threads','production','units'):self.known_keys.update(parts[field])
+        self.known_keys.update(parts[field] for field in ('meta','unitMeta','reactors'))
     def indexes(self,threads):
         rows=chain_index(threads);batches=[rows[i:i+20] for i in range(0,len(rows),20)]
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
@@ -229,7 +240,7 @@ def main():
             legacy={p.stem:json.loads(p.read_bytes()) for p in (ROOT/'.cache/entsoe').glob('*.json')}
             if legacy:backend.archive({'kind':'legacy-normalized-A73-cache','days':legacy},'seed')
         else:
-            manifest=backend.get('/v1/manifest');backend.source_hashes=manifest.get('sourceHashes',{});previous=backend.snapshot();snapshot=copy.deepcopy(previous)
+            manifest=backend.get('/v1/manifest');backend.source_hashes=manifest.get('sourceHashes',{});previous=backend.snapshot(manifest);backend.prime(manifest);snapshot=copy.deepcopy(previous)
             changed=set()
             if args.kind in ('umm','audit','umm-audit'):snapshot,changed,revisions=collect_umm(backend,snapshot,audit=args.kind in ('audit','umm-audit'))
             if args.kind in ('production','audit','production-history'):snapshot=collect_production(backend,snapshot,audit=args.kind=='audit',month=args.month)

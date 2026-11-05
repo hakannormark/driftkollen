@@ -58,7 +58,7 @@ Leverans: verifierat minimiflöde och ett tydligt beslut om den planerade lösni
 
 Första flytten behåller GitHub-jobben, deras idempotens och nuvarande skrivbudget. En domän-/hostingflytt gör inte schemastarter mer punktliga. Tunga Python-importer och större historikbearbetning ska inte flyttas rakt in i en gratis Worker.
 
-En separat senare förbättring kan vara en liten Cloudflare Cron-trigger som kontrollerar status och vid behov startar det befintliga GitHub-jobbet med begränsad behörighet, spärr mot dubbla jobb och budgetkontroll. Det minskar beroendet av GitHubs cron-start men eliminerar inte eventuell kö till GitHub-runnern. Detta är ett eget steg med egen uppskattning, inte ett löfte om exakt realtid eller något som aktiveras av denna plan.
+Den separata förbättringen av schemaläggningen genomfördes 5 november: en liten Cloudflare Cron-trigger kontrollerar senaste start och kan starta det befintliga GitHub-jobbet. D1-låsning hindrar samtidiga importer och servern reserverar skrivbudget för löpande uppdateringar. Detta minskar beroendet av GitHubs cron-start men eliminerar inte eventuell kö till GitHub-runnern. Förändringen innebär ingen frontendflytt och inget löfte om exakt realtid. Se [driftplanen](DRIFTPLAN.md) för aktuell konfiguration och hemligheter.
 
 ## Gratisgränser som styr utformningen
 
