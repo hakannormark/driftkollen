@@ -21,7 +21,22 @@ def fetch(params, start, end, token):
     if token.encode() in payload:raise SafeError('credential_in_source')
     return payload
 
-def collect_month(month, backend, token, previous=None):
+def archive_sources(backend,raw,values,checks,previous_meta=None):
+    hashes={name:hashlib.sha256(encoded({'status':checks[name],'series':series})).hexdigest() for name,series in values.items()}
+    if previous_meta and previous_meta.get('sourceHashes')==hashes and previous_meta.get('rawKeys'):
+        return previous_meta['rawKeys'],hashes,True
+    raw_keys=[];pack={};pack_bytes=0
+    for name,source in sorted(raw.items()):
+        pack[name]=source;source_bytes=len(encoded({name:source}));pack_bytes+=source_bytes
+        if pack_bytes>25000000:
+            last=pack.pop(name)
+            if pack:raw_keys.append(backend.archive(pack,'raw'))
+            pack={name:last};pack_bytes=source_bytes
+    if pack:raw_keys.append(backend.archive(pack,'raw'))
+    return raw_keys,hashes,False
+
+
+def collect_month(month, backend, token, previous=None,previous_meta=None):
     y,m=map(int,month.split('-'));start=int(dt.datetime(y,m,1,tzinfo=UTC).timestamp());end=int(dt.datetime(y+(m==12),m%12+1,1,tzinfo=UTC).timestamp());end=min(end,int(time.time()//3600)*3600)
     if end<=start:raise SafeError('future_month')
     raw={};checks={};values={};tasks=[]
@@ -44,13 +59,17 @@ def collect_month(month, backend, token, previous=None):
         except Exception:
             # Never log upstream exception text or an authenticated URL.
             return name,[],'unavailable'
-    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
-        for i,(name,parsed,state) in enumerate(pool.map(work,tasks),1):
+    # More waiting requests may overlap, but the shared 0.3-second start gate
+    # still caps the upstream request rate. Slow sources do not hold up logging.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
+        futures=[pool.submit(work,t) for t in tasks]
+        for i,future in enumerate(concurrent.futures.as_completed(futures),1):
+            name,parsed,state=future.result()
             values[name]=parsed;checks[name]=state
             if i%30==0:print(month,'sources',i,'/',len(tasks),flush=True)
     failed=[t for t in tasks if checks.get(t[0])=='unavailable']
     if failed:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             for name,parsed,state in pool.map(work,failed):values[name]=parsed;checks[name]=state
     areas={}
     for area in CONFIG['areas']:
@@ -100,16 +119,9 @@ def collect_month(month, backend, token, previous=None):
         for pair,rows in result['flows'].items():result['flows'][pair]=sorted({**dict(previous.get('flows',{}).get(pair,[])),**dict(rows)}.items())
     if not any(r[1] is not None for r in areas['all']['rows']):raise SafeError('national_load_missing')
     # Pack source responses together. No KV object per hour, day or generator.
-    raw_keys=[];pack={};pack_bytes=0
-    for name,source in sorted(raw.items()):
-        pack[name]=source;source_bytes=len(encoded({name:source}));pack_bytes+=source_bytes
-        if pack_bytes>25000000:
-            last=pack.pop(name)
-            if pack:raw_keys.append(backend.archive(pack,'raw'))
-            pack={name:last};pack_bytes=source_bytes
-    if pack:raw_keys.append(backend.archive(pack,'raw'))
+    raw_keys,source_hashes,reused=archive_sources(backend,raw,values,checks,previous_meta)
     key=backend.archive(result,'history');stamp=iso_now()
-    backend.post('/v1/history',{'month':month,'key':key,'fetchedAt':stamp,'meta':{'rawKeys':raw_keys,'from':start,'to':end,'areas':list(areas),'sourcesOK':sum(v=='ok' for v in checks.values()),'sourcesTotal':len(checks)}})
+    backend.post('/v1/history',{'month':month,'key':key,'fetchedAt':stamp,'meta':{'rawKeys':raw_keys,'sourceHashes':source_hashes,'rawReused':reused,'from':start,'to':end,'areas':list(areas),'sourcesOK':sum(v=='ok' for v in checks.values()),'sourcesTotal':len(checks)}})
     print(json.dumps({'month':month,'status':'published','sourcesOK':sum(v=='ok' for v in checks.values()),'sourcesTotal':len(checks)}),flush=True)
 
 def main():
@@ -131,7 +143,7 @@ def main():
         previous=None
         if month in known:
             previous=json.loads(gzip.decompress(backend.request('/v1/history?month='+month)))
-        try:collect_month(month,backend,token,previous)
+        try:collect_month(month,backend,token,previous,known.get(month))
         except (SafeError,ValueError) as e:
             if str(e)=='budget_deferred':print('History paused by server priority budget; uploaded parts remain reusable.',flush=True);raise SystemExit(75)
             failures.append(month);backend.post('/v1/history-failure',{'month':month});print(json.dumps({'month':month,'status':'failed','error':'history_month_unavailable'}),flush=True)

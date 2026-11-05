@@ -8,6 +8,7 @@ run('python3',['-m','unittest','discover','-s','scripts','-p','test_collector.py
 run('python3',['-m','unittest','discover','-s','scripts','-p','test_collect_due.py']);
 run('python3',['-m','unittest','discover','-s','scripts','-p','test_run_collection.py']);
 run('python3',['-m','unittest','discover','-s','scripts','-p','test_backend.py']);
+run('python3',['-m','unittest','discover','-s','scripts','-p','test_history_archive.py']);
 run('python3',['-m','unittest','discover','-s','scripts','-p','test_history_data.py']);
 run('bash',['scripts/build.sh']);
 run(process.execPath,['scripts/test-worker.mjs']);
