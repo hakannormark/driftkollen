@@ -30,19 +30,36 @@ export async function readBudget(env,workClass='maintenance',now=new Date()){
 // rather than running heavy source parsing inside a short-lived Worker.
 export async function dispatchCollection(env,{now=Date.now(),fetcher=fetch}={}){
  if(!env.GITHUB_DISPATCH_TOKEN)return {status:'not_configured'};
+ const lease=await env.DB.prepare('SELECT expires_at FROM collector_lease WHERE id=1').first();
+ if(lease&&lease.expires_at>now)return {status:'collector_busy'};
  const last=await env.DB.prepare("SELECT value FROM state WHERE key='scheduler:last-attempt'").first();
- if(last&&now-Number(last.value)<40*60000)return {status:'recent_dispatch'};
+ if(last&&now-Number(last.value)<5*60000)return {status:'recent_dispatch'};
  const recent=await env.DB.prepare("SELECT started_at FROM runs WHERE kind='live' ORDER BY started_at DESC LIMIT 1").first();
- if(recent&&now-Date.parse(recent.started_at)<40*60000)return {status:'recent_collection'};
- const claim=await env.DB.prepare("INSERT INTO state(key,value) VALUES ('scheduler:last-attempt',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(state.value AS INTEGER)<?").bind(String(now),now-40*60000).run();
+ let kind='hourly',workMinutes=16;
+ if(recent&&now-Date.parse(recent.started_at)<60*60000){
+  const state=await env.DB.prepare("SELECT value FROM state WHERE key='backfill:enabled'").first();
+  if(state?.value!=='true')return {status:'recent_collection'};
+  const count=await env.DB.prepare('SELECT count(*) AS n FROM history_months').first(),date=new Date(now),target=(date.getUTCFullYear()-2020)*12+date.getUTCMonth()+1;
+  if(count.n>=target){
+   await env.DB.prepare("UPDATE state SET value='false' WHERE key='backfill:enabled'").run();
+   return {status:'backfill_complete'};
+  }
+  const minutesToLive=(Date.parse(recent.started_at)+3600000-now)/60000;
+  if(minutesToLive<6)return {status:'recent_collection'};
+  workMinutes=Math.min(16,Math.floor(minutesToLive)-1);
+  const budget=await readBudget(env,'history',date),storage=await env.DB.prepare('SELECT bytes FROM storage_usage WHERE id=1').first();
+  if(budget.available<8||storage.bytes>=790000000)return {status:'backfill_waiting_budget'};
+  kind='history';
+ }
+ const claim=await env.DB.prepare("INSERT INTO state(key,value) VALUES ('scheduler:last-attempt',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(state.value AS INTEGER)<?").bind(String(now),now-5*60000).run();
  if(!claim.meta.changes)return {status:'recent_dispatch'};
  let result;
  try{
   const response=await fetcher('https://api.github.com/repos/hakannormark/driftkollen/actions/workflows/collect.yml/dispatches',{
    method:'POST',headers:{Authorization:'Bearer '+env.GITHUB_DISPATCH_TOKEN,'User-Agent':'Driftkollen-scheduler','Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'},
-   body:JSON.stringify({ref:'main',inputs:{kind:'hourly'}}),redirect:'manual',signal:AbortSignal.timeout(15000)
+   body:JSON.stringify({ref:'main',inputs:{kind,max_months:kind==='history'?'20':'3',work_minutes:String(workMinutes)}}),redirect:'manual',signal:AbortSignal.timeout(15000)
   });
-  result={status:response.status===204?'dispatched':'failed',checkedAt:new Date(now).toISOString(),...(response.status!==204?{httpStatus:response.status}:{})};
+  result={status:response.status===204?'dispatched':'failed',kind,checkedAt:new Date(now).toISOString(),...(response.status!==204?{httpStatus:response.status}:{})};
  }catch(e){result={status:'failed',checkedAt:new Date(now).toISOString(),reason:e.name==='TimeoutError'?'dispatch_timeout':'dispatch_unavailable'};}
  await env.DB.prepare("INSERT INTO state(key,value) VALUES ('scheduler:status',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(result)).run();
  return result;

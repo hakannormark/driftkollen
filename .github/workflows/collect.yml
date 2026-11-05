@@ -13,6 +13,11 @@ on:
         required: false
         default: '3'
         type: string
+      work_minutes:
+        description: Soft work window before releasing the collector
+        required: false
+        default: '16'
+        type: string
   schedule:
     # Cloudflare is the primary hourly trigger; native cron remains a fallback.
     - cron: '37 */4 * * *'
@@ -42,9 +47,10 @@ jobs:
         env:
           COLLECTION_KIND: ${{ inputs.kind || (github.event.schedule == '43 3 * * *' && 'daily' || 'hourly') }}
           HISTORY_MONTHS: ${{ inputs.max_months || '3' }}
+          COLLECTION_MINUTES: ${{ inputs.work_minutes || '16' }}
         run: |
           if [ "$COLLECTION_KIND" = verify-backup ]; then
             python3 scripts/collect.py verify-backup
           else
-            python3 scripts/run_collection.py "$COLLECTION_KIND" --max-months "$HISTORY_MONTHS" --minutes 16
+            python3 scripts/run_collection.py "$COLLECTION_KIND" --max-months "$HISTORY_MONTHS" --minutes "$COLLECTION_MINUTES"
           fi
