@@ -33,6 +33,8 @@ Den ordinarie Cloudflare-timern startade utan manuell dispatch ett historikjobb 
 
 Juli 2024 lästes även tillbaka från den beständiga månadsfilen: 744 unika, jämnt fördelade UTC-timmar med nationell last i alla 744 timmar, 18 områdesposter och 33 anläggningsposter. Detta verifierar inte full täckning i samtliga andra serier. Metadata innehöll 154 källkontrollsummor. Efter att juni också publicerats fanns 30 av 83 månader, dagens räknare var 150 av 500 och arkivet cirka 231 MB. Den extra påfyllningen var fortsatt aktiverad.
 
+Det första automatiska påfyllningsjobbet avslutades lyckat med sex nya månader, februari–juli 2024: 34 av 83 totalt. Det använde 18 skrivningar. Statusräknaren i Metod & data uppdateras var femte minut när sidan är synlig och när användaren återvänder till fliken; detta bygger inte om resten av metodsidan eller stänger dess öppna texter.
+
 Månadsindex och status läser endast små sammanställningsfält. Fulla källreferenser och kontrollsummor hämtas separat för den enskilda månad som importören återkontrollerar. Därmed växer inte varje vanligt statusanrop med arkivets fulla kontrollsummemetadata.
 
 ## Tester

@@ -42,6 +42,16 @@ try{
 
 // Keep a long-lived server fallback without granting it a day-long browser TTL.
 {
+ const fs=await import('node:fs');const app=fs.readFileSync(new URL('../web/app.mjs',import.meta.url),'utf8');
+ const code=app.slice(app.indexOf('async function loadCollectionStatus(){'),app.indexOf('\nasync function loadLive(){'));
+ const root={innerHTML:'prior status'},untouched={open:true};let rendered=0,tidied=0;
+ const execute=new Function('$','fetch','renderCollectionStatus','tidyCopy','render','drawLive','document','historical',`let collectionStatus={configured:true},collectionCheckedAt=0,collectionLoading=false,page='method';${code};return loadCollectionStatus;`);
+ const request=async path=>Response.json(path==='/api/history'?{months:[]}:{configured:true,history:{months:33}});
+ const refreshStatus=execute(id=>id==='#collection-status'?root:untouched,request,d=>'months '+d.history.months,()=>tidied++,()=>rendered++,()=>{}, {activeElement:null},{});
+ await refreshStatus();
+ assert.equal(root.innerHTML,'months 33');assert.equal(rendered,0,'A background status update must not rebuild the page or close method disclosures');assert.equal(tidied,1);assert(untouched.open);
+}
+{
  const detail=renderCollectionStatus({configured:true,sources:[],history:{months:28,target:83,missing:55},maintenance:[{kind:'umm-audit',cycle:'2026-11-01',status:'deferred',retry_after:'2026-11-05T12:00Z',updated_at:'2026-11-05T10:00Z'}],scheduler:{status:'dispatched',checkedAt:'2026-11-05T09:20Z'},kvWrites:{used:100,limit:500,reserved:200,historyAvailable:200,protectedWrites:{live:150,umm:50}}},{details:true});
  assert(detail.includes('28 av 83'));assert(detail.includes('55 återstår'));assert(detail.includes('En hämtad månad kan ha luckor'));assert(detail.includes('Uppskjuten · återupptas automatiskt'));assert(detail.includes('inte att hämtningen är klar'));assert(detail.includes('200 skrivningar skyddas'));
  const deferred=renderCollectionStatus({configured:true,sources:[{source:'entsoe',status:'deferred'}]});assert(deferred.includes('Hämtning väntar på skrivbudget'));assert(!deferred.includes('källproblem'));
