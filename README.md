@@ -6,6 +6,7 @@ Svenskt analysverktyg för historiska produktionsbegränsningar, ändrade slutti
 
 - [Arkitektur, förvaltning och återställning](docs/ARCHITECTURE.md)
 - [Driftplan med GitHub Free och Cloudflare](docs/DRIFTPLAN.md)
+- [Provkörning, budget och verifiering 5 november](docs/INSAMLINGSKONTROLL-2026-11-05.md)
 - [Förslag efter granskning av kärnkrafts- och havsvindspresentationerna](docs/PRESENTATIONSFORSLAG.md)
 - [Källor och kartunderlag](docs/SOURCES.md)
 - [Plan för egen Cloudflare-drift](docs/CLOUDFLARE-FLYTT.md)
