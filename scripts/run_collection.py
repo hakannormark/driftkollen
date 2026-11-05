@@ -44,19 +44,24 @@ class Runner:
         self.backend=backend;self.deadline=time.monotonic()+minutes*60;self.command=command
         self.owner=(os.environ.get('GITHUB_RUN_ID') or uuid.uuid4().hex)+'-'+os.environ.get('GITHUB_RUN_ATTEMPT','1')
         self.failed=False
+        self.pause_reason=None
 
     def lease(self):
         return self.backend.post('/v1/lease',{'action':'acquire','owner':self.owner})['acquired']
 
     def execute(self,args,work_class):
-        if time.monotonic()>=self.deadline or not self.lease():return 75
+        self.pause_reason=None
+        minimum=240 if args[0]=='collect_history.py' or args[1:] and args[1]=='production' else 120
+        if self.deadline-time.monotonic()<minimum:
+            self.pause_reason='time_window';print('Next stage deferred to the next run; too little time remains.',flush=True);return 75
+        if not self.lease():self.pause_reason='collector_busy';return 75
         env={**os.environ,'DRIFT_WORK_CLASS':work_class}
         print(json.dumps({'stage':args[0],'priority':work_class}),flush=True)
         command=['node',str(ROOT/'scripts'/args[0])] if args[0].endswith('.mjs') else [sys.executable,str(ROOT/'scripts'/args[0])]
         try:
             return self.command(command+args[1:],cwd=ROOT,env=env,timeout=max(1,int(self.deadline-time.monotonic()))).returncode
         except subprocess.TimeoutExpired:
-            self.failed=True;print('Collection time window ended; completed stages are retained.',flush=True);return 1
+            self.pause_reason='time_window';print('Collection time window ended; completed stages are retained.',flush=True);return 75
 
     def budget(self,work_class,cost):
         q=self.backend.get('/v1/budget?class='+work_class)
@@ -96,8 +101,9 @@ class Runner:
             result=self.execute(args,'maintenance');after=self.backend.get('/v1/budget?class=maintenance')
             detail={'writes':max(0,after['used']-before['used']),'estimatedWrites':cost}
             status='succeeded' if result==0 else 'deferred' if result==75 else 'failed'
-            if status!='succeeded':detail['reason']='priority_budget_reserved' if result==75 else 'stage_failed'
-            self.backend.post('/v1/maintenance',{**base,'status':status,'detail':detail,**({'retryAfter':(dt.datetime.now(UTC)+dt.timedelta(hours=2 if result==75 else 6)).isoformat()} if result else {})})
+            if status!='succeeded':detail['reason']=(self.pause_reason or 'priority_budget_reserved') if result==75 else 'stage_failed'
+            retry_minutes=10 if self.pause_reason in ('time_window','collector_busy') else 120 if result==75 else 360
+            self.backend.post('/v1/maintenance',{**base,'status':status,'detail':detail,**({'retryAfter':(dt.datetime.now(UTC)+dt.timedelta(minutes=retry_minutes)).isoformat()} if result else {})})
             if status=='failed':self.failed=True
             count+=1
 

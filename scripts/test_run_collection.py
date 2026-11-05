@@ -34,6 +34,11 @@ class CollectionCoordinatorTests(unittest.TestCase):
         self.assertEqual(command.call_args.kwargs['env']['DRIFT_WORK_CLASS'],'production')
         self.assertEqual(command.call_args.args[0][-1],'production')
 
+    def test_late_history_stage_is_deferred_without_starting_or_failing(self):
+        b=Mock();command=Mock();r=Runner(b,minutes=3,command=command)
+        self.assertEqual(r.execute(['collect_history.py','--max-months','1'],'history'),75)
+        self.assertEqual(r.pause_reason,'time_window');self.assertFalse(r.failed);command.assert_not_called()
+
     def test_failed_stage_is_checkpointed_and_unrelated_checks_continue(self):
         b=Mock();b.post.return_value={'acquired':True}
         tasks=[{'id':'2026-11-01.verify-backup','kind':'verify-backup','cycle':'2026-11-01','status':'pending'}, {'id':'2026-11-01.history-refresh','kind':'history-refresh','cycle':'2026-11-01','month':'2025-01','status':'pending'}]
