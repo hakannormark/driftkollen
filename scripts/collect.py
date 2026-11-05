@@ -150,10 +150,10 @@ def collect_production(backend,snapshot,*,audit=False,month=None):
         windows.append((month,next_month))
     esett=[]
     for left,right in windows:
-        if right<dt.date(2022,1,1):continue
+        if right<=dt.date(2022,1,1):continue
         args={'mba':AREAS,'resolution':'day','start':esett_time(max(left,dt.date(2022,1,1))),'end':esett_time(right)}
         payload=upstream('https://api.opendata.esett.com/EXP16/Aggregate',args);backend.archive(payload);esett+=json.loads(payload)
-    result=merge_esett(snapshot,esett,today)
+    result=merge_esett(snapshot,esett,today) if any(right>dt.date(2022,1,1) for _,right in windows) else copy.deepcopy(snapshot)
     token=os.environ.get('ENTSOE_TOKEN','').strip()
     if not token:raise SafeError('entsoe_token_missing')
     for left,right in windows:

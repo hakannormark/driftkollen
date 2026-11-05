@@ -112,6 +112,7 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(dispatchCollection(
    const d=await body(request);if(!idOK(d.runId)||!Array.isArray(d.checks)||d.checks.length>10)return json({error:'invalid_checks'},400);
    const allowed=['umm','esett','entsoe','solar','live','pris','capacity'];
    for(const c of d.checks)if(!allowed.includes(c.source)||!stampOK(c.checkedAt)||!['ok','partial','failed','seed','deferred'].includes(c.status)||c.error&&!/^[a-z_]{1,80}$/.test(c.error))return json({error:'invalid_checks'},400);
+   if(!d.checks.length)return json({ok:true});
    await env.DB.batch(d.checks.map(c=>env.DB.prepare('INSERT INTO source_status(source,checked_at,successful_at,coverage_end,status,error,run_id) VALUES (?,?,?,?,?,?,?) ON CONFLICT(source) DO UPDATE SET checked_at=excluded.checked_at,successful_at=CASE WHEN excluded.status=\'ok\' THEN excluded.successful_at ELSE source_status.successful_at END,coverage_end=COALESCE(excluded.coverage_end,source_status.coverage_end),status=excluded.status,error=excluded.error,run_id=excluded.run_id').bind(c.source,c.checkedAt,c.status==='ok'?c.checkedAt:null,c.coverageEnd||null,c.status,c.error||null,d.runId)));return json({ok:true});
   }
   if(path==='/v1/index'&&method==='POST'){

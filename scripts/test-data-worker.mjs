@@ -9,6 +9,7 @@ const values=new Map(),invisible=new Set(),env={READ_TOKEN:'r'.repeat(43),WRITE_
 const call=(path,{method='GET',data,token=env.WRITE_TOKEN,headers={}}={})=>worker.fetch(new Request('https://private.local'+path,{method,headers:{Authorization:'Bearer '+token,...headers},...(data!==undefined?{body:typeof data==='string'||data instanceof Uint8Array?data:JSON.stringify(data)}:{})}),env);
 assert.equal((await call('/v1/status',{token:''})).status,401);assert.equal((await call('/v1/run',{method:'POST',token:env.READ_TOKEN,data:{}})).status,403);
 assert.equal((await call('/v1/manifest')).status,404);
+assert.equal((await call('/v1/checks',{method:'POST',data:{runId:'maintenance',checks:[]}})).status,200,'Maintenance with no current-day source checks is a no-op, not an empty D1 batch');
 async function upload(text,prefix='snapshots'){const data=new TextEncoder().encode(text),hash=createHash('sha256').update(data).digest('hex'),key=prefix+'/'+hash+'.json.gz';const r=await call('/v1/blob?key='+key,{method:'PUT',data,headers:{'Content-Length':String(data.length),'X-Content-SHA256':hash}});assert.equal(r.status,200);return key;}
 let r=await call('/v1/blob?key=raw/'+('a'.repeat(64))+'.gz',{method:'PUT',data:'broken',headers:{'Content-Length':'6','X-Content-SHA256':'a'.repeat(64)}});assert.equal(r.status,400,'Digest is verified before any KV or D1 write');assert.equal(values.size,0);
 const firstKey=await upload('first snapshot'),secondKey=await upload('second snapshot');
