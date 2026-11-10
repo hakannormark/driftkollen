@@ -40,4 +40,12 @@ class CollectorTests(unittest.TestCase):
         changed=copy.deepcopy(s);changed['threads'].pop()
         with self.assertRaisesRegex(ValueError,'history_regression'):validate(changed,s)
 
+    def test_missing_plant_still_blocks_publication_and_alias_metadata_survives(self):
+        a=int(dt.datetime(2026,11,1,tzinfo=UTC).timestamp());old={'meta':{},'units':[{'id':'plant','name':'Plant','expectedGenerators':1,'generators':{'gen':'G'},'days':[[a,100,24,1]]}]}
+        with self.assertRaisesRegex(ValueError,'missing_existing_plant'):merge_units(old,{'meta':{},'units':[]},dt.date(2026,11,1),dt.date(2026,11,1))
+        fresh=copy.deepcopy(old);fresh['meta'].update(productionUnitAliases={'source':'plant'},identityEvidence=[{'sourceId':'source','canonicalId':'plant'}])
+        merged=merge_units(old,fresh,dt.date(2026,11,1),dt.date(2026,11,1))
+        self.assertEqual(merged['meta']['productionUnitAliases'],{'source':'plant'})
+        self.assertEqual(old['meta'],{},'The previous release remains unchanged')
+
 if __name__=='__main__':unittest.main()

@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {makeEvents,lossSegments,capacityReference,selectEvents} from '../web/analytics.mjs';
+const old='46WPU0000000093C',source='46WPU0000000036O',gen='46WGU0000000038Q';
+const unit=(id,sub,capacity=273)=>({id,sub,name:'Porsi',fuel:12,area:'SE1',capacity,periods:[[100,3700,50,capacity-50]]});
+const version=(v,pub,units)=>({v,pub,status:1,type:1,units});
+const data={unitProduction:{meta:{productionUnitAliases:{[source]:old}}},threads:[{id:'same-plant',complete:true,versions:[version(1,10,[unit(old,old,287)]),version(2,20,[unit(source,source),unit(source,gen)])]}]};
+const before=JSON.stringify(data.threads),events=makeEvents(data);
+assert.equal(events.length,1,'A source EIC change must not split one plant event');
+assert.equal(events[0].unit,old);assert.equal(events[0].versions.length,2);assert(events[0].complete);
+assert.equal(events[0].last.units[0].sub,old,'Whole-plant records retain their meaning after alias resolution');
+assert.equal(events[0].last.units[0].sourceId,source);
+assert.equal(lossSegments(events,100,3700).reduce((s,[a,b,mw])=>s+(b-a)*mw/3600,0),50,'Whole plant and its generator are not added twice');
+assert.equal(capacityReference(data,{id:old,fuel:12,name:'Porsi'}).mw,273,'Use the newest reference across verified IDs');
+assert.equal(JSON.stringify(data.threads),before,'Raw UMM versions remain unchanged');
+assert.equal(selectEvents(events,{from:0,to:4000,area:'SE1',fuel:'hydro',unit:old}).length,1);
+const separate={threads:[{id:'different-eics',complete:true,versions:[version(1,10,[unit('other-a','other-a'),unit('other-b','other-b')])]}]};
+assert.equal(makeEvents(separate).length,2,'Equal plant names alone are never merged');
+console.log('Verified unit identities: stable EIC joins, source provenance, unsplit versions, latest capacity and no duplicate generation passed.');

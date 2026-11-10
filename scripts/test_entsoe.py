@@ -1,6 +1,11 @@
 import datetime as dt
 import unittest
-from import_entsoe import normalize, stamp
+import json
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+import import_entsoe
+from import_entsoe import normalize, stamp, build_dataset
 
 
 def xml(points, curve='A03', start='2026-01-01T00:00Z', end='2026-01-02T00:00Z', duplicate=False, direction='in'):
@@ -52,6 +57,21 @@ class EntsoeTests(unittest.TestCase):
         self.assertEqual(normalize(xml([(1, 100)], direction='out'),stamp('2026-01-01T00:00Z'),stamp('2026-01-02T00:00Z'))['units'], [])
         ack='<Ack><Reason><code>999</code><text>No matching data found</text></Reason></Ack>'
         self.assertEqual(normalize(ack,0,1)['status'], 'no_data')
+
+    def test_verified_source_alias_preserves_archive_identity_and_energy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'data').mkdir();cache=root/'cache';cache.mkdir()
+            source='46WPU0000000036O';canonical='46WPU0000000093C';generator='46WGU0000000038Q'
+            (root/'data/snapshot.json').write_text(json.dumps({'threads':[{'versions':[{'units':[{'id':source,'sub':generator,'name':'Porsi','fuel':12}]}]}]}))
+            day=dt.date(2026,11,4);record={'status':'data','units':[{'id':generator,'parent':source,'name':'Porsi G3','fuel':'B12','days':[[1793746800,1200,24]]}]}
+            (cache/(str(day)+'.json')).write_text(json.dumps(record))
+            with patch.object(import_entsoe,'ROOT',root),patch.object(import_entsoe,'CACHE',cache):build_dataset([day])
+            out=json.loads((root/'data/unit-production.json').read_text())
+            self.assertEqual(len(out['units']),1);self.assertEqual(out['units'][0]['id'],canonical)
+            self.assertEqual(out['units'][0]['days'][0][1:], [1200,24,1])
+            self.assertEqual(out['meta']['productionUnitAliases'][source],canonical)
+            self.assertEqual(out['meta']['identityEvidence'][0]['generatorIds'],[generator])
+            self.assertEqual(record['units'][0]['parent'],source,'The original source record is not rewritten')
 
 
 if __name__ == '__main__':

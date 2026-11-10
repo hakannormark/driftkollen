@@ -193,13 +193,18 @@ class Importer:
 
 def build_dataset(days):
     snapshot = json.loads((ROOT / 'data' / 'snapshot.json').read_text())
+    identity = json.loads((Path(__file__).resolve().parents[1] / 'data' / 'unit-identities.json').read_text())
+    aliases = {r['sourceId']: r['canonicalId'] for r in identity['aliases']}
+    if len(aliases) != len(identity['aliases']) or any(k == v or v in aliases for k,v in aliases.items()):
+        raise ValueError('invalid_unit_identity_aliases')
+    canonical = lambda parent: aliases.get(parent, parent)
     parents, names, fuels = {}, {}, {}
     for thread in snapshot['threads']:
         for v in thread['versions']:
             for u in v['units']:
-                names[u['id']], fuels[u['id']] = u['name'], u['fuel']
+                names[canonical(u['id'])], fuels[canonical(u['id'])] = u['name'], u['fuel']
                 if u['sub'] != u['id']:
-                    parents[u['sub']] = u['id']
+                    parents[u['sub']] = canonical(u['id'])
     records, statuses = [], collections.Counter()
     for day in days:
         path = CACHE / (str(day) + '.json')
@@ -211,7 +216,7 @@ def build_dataset(days):
         records.append(record)
         for g in record['units']:
             if g['parent']:
-                parents.setdefault(g['id'], g['parent'])
+                parents.setdefault(g['id'], canonical(g['parent']))
     generators, expected, unmatched = {}, collections.Counter(), set()
     for record in records:
         counts = collections.Counter()
@@ -248,7 +253,8 @@ def build_dataset(days):
                'firstDate': dt.datetime.fromtimestamp(min(stamps), SE).date().isoformat() if stamps else None,
                'lastDate': dt.datetime.fromtimestamp(max(stamps), SE).date().isoformat() if stamps else None,
                'requestDays': dict(statuses), 'unmatchedGenerators': sorted(unmatched),
-               'plantCount': len(plants), 'generatorCount': len(generators)},
+               'plantCount': len(plants), 'generatorCount': len(generators),
+               'productionUnitAliases': aliases, 'identityEvidence': identity['aliases']},
               'units': sorted(plants.values(), key=lambda p: p['name'])}
     (ROOT / 'data' / 'unit-production.json').write_text(json.dumps(result, ensure_ascii=False, separators=(',', ':')))
     print('Dataset:', json.dumps(result['meta'], ensure_ascii=False), flush=True)

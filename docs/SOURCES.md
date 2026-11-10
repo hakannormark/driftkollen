@@ -12,6 +12,12 @@
 
 Datasetens `meta` samt `data/audit.json` innehåller hämtningstider, antal, täckning och importluckor. Presentationernas egna siffror är inte en datakälla i produktionssajten; se separat förslagsdokument.
 
+## Verifierade anläggningsidentiteter
+
+`data/unit-identities.json` anger uttryckligen verifierade käll-ID:n som hör till samma stabila interna anläggningsidentitet. Det är ingen sammanslagning efter namn. Porsi G3:s exakta generator-EIC `46WGU0000000038Q` kopplas i både aktuell UMM och A73 till produktionsenheten `46WPU0000000036O`, medan den befintliga mätserien och timarkivet använder `46WPU0000000093C`. Det senare behålls som intern historiknyckel. Det betyder inte att detta är källornas aktuella registrerade EIC. Underlaget för kopplingen och original-ID:n sparas i registret och i datautgåvans metadata.
+
+Importen använder samma historiknyckel för mätvärdena. Webbens härledda driftmeddelanden och referenseffekt följer samma verifierade koppling, så att anläggningen inte dubbleras och senaste rapporterade effekt kan användas. Originalmeddelanden, källsvar och gamla timarkiv skrivs inte om. Okända ID-förändringar och verkligt bortfall av tidigare produktionsserier omfattas fortfarande av importens skyddskontroller.
+
 ## Egenanvänd solel · modell i liveläget
 
 `data/solar-capacity.json` sparar råsvaren och källmetadata från två officiella tabeller. Energimyndigheten/SCB anger 2025 års soleffekt till SE1 49, SE2 215, SE3 3 720 och SE4 1 558 MW (summa 5 542 MW). Energimyndighetens mer detaljerade storleksklasser är <20 kW: 3 013,22 MW, 20–1 000 kW: 1 853,74 MW, >1 000 kW: 674,42 MW. Källornas avrundade totaler skiljer sig något. Nationella storleksandelar används som proxy i varje område; det är ingen verifierad regional fördelning av små och stora installationer. Referensdatum är 2025-12-31; senare tillkommande kapacitet extrapoleras inte.

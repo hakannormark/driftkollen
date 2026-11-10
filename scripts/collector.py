@@ -98,6 +98,8 @@ def merge_units(previous, recent, first_full_day, last_full_day):
     for u in previous['units']:
         if u['id'] not in seen and any(first_full_day<=dt.datetime.fromtimestamp(r[0],SE).date()<=last_full_day for r in u['days']):raise ValueError('entsoe_missing_existing_plant')
     out['units']=sorted(units.values(),key=lambda u:u['name'])
+    for field in ('productionUnitAliases','identityEvidence'):
+        if field in recent['meta']:out['meta'][field]=copy.deepcopy(recent['meta'][field])
     stamps=[r[0] for u in out['units'] for r in u['days']]
     out['meta'].update({'generatedAt':iso_now(),'firstDate':dt.datetime.fromtimestamp(min(stamps),SE).date().isoformat(),'lastDate':dt.datetime.fromtimestamp(max(stamps),SE).date().isoformat(),'plantCount':len(units),'generatorCount':sum(len(u['generators']) for u in units.values()),'lastIncrementalImport':recent['meta'],'requestDaysScope':'initial-seed-import','requestedToUTC':max(previous['meta'].get('requestedToUTC',''),recent['meta'].get('requestedToUTC','')),'unmatchedGenerators':sorted(set(previous['meta'].get('unmatchedGenerators',[]))|set(recent['meta'].get('unmatchedGenerators',[])))})
     return out

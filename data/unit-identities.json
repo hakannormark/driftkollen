@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "description": "Verified source EIC aliases to stable internal plant identities. Original source IDs remain in the raw archive and UMM versions.",
+  "aliases": [
+    {
+      "sourceId": "46WPU0000000036O",
+      "canonicalId": "46WPU0000000093C",
+      "name": "Porsi",
+      "generatorIds": ["46WGU0000000038Q"],
+      "verifiedAt": "2026-11-10",
+      "evidence": {
+        "ummMessageId": "919bad80-c545-4196-82f8-d6d88bb4dabd",
+        "ummVersion": 1,
+        "ummPublishedAt": "2026-11-09T10:44:27Z",
+        "entsoeDocumentType": "A73",
+        "entsoeUTCDate": "2026-11-04",
+        "entsoeGeneratorName": "Porsi G3",
+        "entsoeParentId": "46WPU0000000036O",
+        "explanation": "Both current sources link the same exact generator EIC to sourceId. canonicalId is retained solely as the existing archive identity, avoiding a duplicate plant or rekeying historical data."
+      }
+    }
+  ]
+}

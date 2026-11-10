@@ -5,10 +5,12 @@ export const fuelName=k=>({nuclear:'Kärnkraft',hydro:'Vattenkraft',wind:'Vindkr
 export function displayName(s){return s.replace(/Block\s*/gi,'').replace(/\s+/g,' ').replace(/^FORSMARK-/,'Forsmark ').replace(/^OSKARSHAMN-/,'Oskarshamn ').replace(/^RINGHALS-/,'Ringhals ')}
 export function makeEvents(data){
  let events=[];
+ const aliases=data.unitProduction?.meta?.productionUnitAliases||{};
  for(const t of data.threads){
-  const ids=new Set(t.versions.flatMap(v=>v.units.map(u=>u.id)));
+  const versions=t.versions.map(v=>({...v,units:v.units.map(u=>aliases[u.id]?{...u,sourceId:u.id,id:aliases[u.id],sub:u.sub===u.id?aliases[u.id]:u.sub}:u)}));
+  const ids=new Set(versions.flatMap(v=>v.units.map(u=>u.id)));
   for(const id of ids){
-   const vs=t.versions.map(v=>{const us=v.units.filter(u=>u.id===id);if(!us.length)return null;const ps=us.flatMap(u=>u.periods).filter(p=>p[0]&&p[1]&&p[1]>p[0]);if(!ps.length)return null;return {...v,units:us,start:Math.min(...ps.map(p=>p[0])),end:Math.max(...ps.map(p=>p[1])),mw:Math.max(...ps.map(p=>Number(p[2])||0))}}).filter(Boolean).sort((a,b)=>a.v-b.v);
+   const vs=versions.map(v=>{const us=v.units.filter(u=>u.id===id);if(!us.length)return null;const ps=us.flatMap(u=>u.periods).filter(p=>p[0]&&p[1]&&p[1]>p[0]);if(!ps.length)return null;return {...v,units:us,start:Math.min(...ps.map(p=>p[0])),end:Math.max(...ps.map(p=>p[1])),mw:Math.max(...ps.map(p=>Number(p[2])||0))}}).filter(Boolean).sort((a,b)=>a.v-b.v);
    if(!vs.length)continue;
    const last=vs.at(-1),u=last.units[0];
    events.push({id:t.id,key:t.id+'|'+id,unit:id,name:displayName(u.name),fuel:fuelKey(u.fuel),area:u.area||'—',publisher:t.publisher,versions:vs,last,first:vs[0],start:last.start,end:last.end,type:last.type,cancelled:last.status===3,complete:t.complete&&vs[0].v===1&&vs.length===t.versions.length});
@@ -102,7 +104,8 @@ export function capacityReference(data,unit){
  if(reactor?.netElectricalCapacity>0)return {mw:reactor.netElectricalCapacity,source:'IAEA PRIS · aktuell/sista nettoeffekt',reactor};
  let index=capacityIndexes.get(data.threads||data);
  if(!index){index=new Map();for(const t of data.threads||[])for(const v of t.versions)for(const u of v.units){if(!(u.capacity>0))continue;const old=index.get(u.id);if(!old||v.pub>old.pub)index.set(u.id,{mw:u.capacity,pub:v.pub,source:'UMM · rapporterad anläggningseffekt (netto ej verifierat)'});}capacityIndexes.set(data.threads||data,index);}
- return index.get(unit.id)||{mw:null,source:'Referenseffekt saknas'};
+ const ids=[unit.id,...Object.entries(data.unitProduction?.meta?.productionUnitAliases||{}).filter(([,canonical])=>canonical===unit.id).map(([source])=>source)];
+ return ids.map(id=>index.get(id)).filter(Boolean).sort((a,b)=>b.pub-a.pub)[0]||{mw:null,source:'Referenseffekt saknas'};
 }
 // A covered-day reference calculation, never an official historical capacity factor.
 // Missing days are excluded from both numerator and denominator. Reactor own-use

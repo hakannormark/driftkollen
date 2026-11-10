@@ -41,7 +41,8 @@ assert.equal((await dispatchCollection(env,{now:now.getTime(),fetcher})).status,
 sql.prepare('DELETE FROM state WHERE key=?').run('scheduler:last-attempt');sql.prepare('INSERT INTO runs VALUES (?,?,?,?,?,?)').run('new-live','live',now.toISOString(),now.toISOString(),'succeeded','{}');
 assert.equal((await dispatchCollection(env,{now:now.getTime()+60000,fetcher})).status,'recent_collection');assert.equal(calls,1);
 assert.equal((await call('/v1/backfill',{enabled:true},env.READ_TOKEN)).status,403);
-await call('/v1/backfill',{enabled:true});sql.prepare('UPDATE write_quotas SET writes=0').run();expectedKind='history';
+await call('/v1/backfill',{enabled:true});sql.prepare('UPDATE write_quotas SET writes=0').run();
+sql.prepare('INSERT INTO write_quotas(day,writes) VALUES (?,0) ON CONFLICT(day) DO UPDATE SET writes=0').run(now.toISOString().slice(0,10));expectedKind='history';
 assert.equal((await dispatchCollection(env,{now:now.getTime()+60000,fetcher})).kind,'history');assert.equal(calls,2,'One-time backfill can continue independently while live is fresh');
 assert.equal((await dispatchCollection(env,{now:now.getTime()+55*60000,fetcher})).status,'recent_collection','Do not start a long history job immediately before the next live update');
 assert.equal((await(await call('/v1/status')).json()).history.autoBackfill,true);
