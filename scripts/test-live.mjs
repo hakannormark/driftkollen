@@ -40,3 +40,24 @@ const coldNow=Date.parse('2026-11-05T12:00Z')/1000,oldSeed={...system,area:'all'
 const waits=[];Date.now=()=>coldNow*1000;
 globalThis.fetch=async(url,options)=>{assert.equal(new URL(url).origin,'https://driftkollen-data.hakan-normark.workers.dev');assert(options.headers.Authorization);return new Response(zlib.gzipSync(JSON.stringify(fresh)),{headers:{'X-Drift-Encoding':'gzip'}});};
 try{const response=await liveEndpoint('system',{DRIFT_DATA_URL:'https://driftkollen-data.hakan-normark.workers.dev',DRIFT_READ_TOKEN:'test-reader'},new Request('https://cold.site/api/live/system'),{waitUntil:p=>waits.push(p)},undefined,{system:oldSeed});const national=await response.json();assert.equal(national.fetchedAt,fresh.fetchedAt);assert.equal(liveSystemSelection(national,{now:coldNow,hours:24}).rows.at(-1).total,5000);assert(!renderLiveDashboard({system:national},data,events,{now:coldNow}).includes('Produktions- och förbrukningsvärden kunde inte hämtas'));await Promise.all(waits);}finally{Date.now=realNow;globalThis.fetch=originalFetch;}
+
+// The first map response after a cold start must contain current collected
+// prices, including foreign zones, without waiting for a browser refresh.
+const currentPrices={fetchedAt:coldNow-30,windowEnd:Math.floor(coldNow/86400)*86400+2*86400,areas:['SE1','SE2','SE3','SE4','NO1','DK1','FI','DELU'].map(area=>({area,points:[{start:coldNow-900,end:coldNow+900,value:45}]}))};
+const expiredPrices={...currentPrices,fetchedAt:coldNow-3*86400,areas:currentPrices.areas.map(a=>({...a,points:a.points.map(p=>({...p,start:p.start-3*86400,end:p.end-3*86400}))}))};
+Date.now=()=>coldNow*1000;let priceReads=0;
+globalThis.fetch=async url=>{assert.equal(new URL(url).pathname,'/v1/live');assert.equal(new URL(url).searchParams.get('part'),'prices:all');priceReads++;return new Response(zlib.gzipSync(JSON.stringify(currentPrices)),{headers:{'X-Drift-Encoding':'gzip'}});};
+try{
+ const response=await liveEndpoint('prices',{DRIFT_DATA_URL:'https://driftkollen-data.hakan-normark.workers.dev',DRIFT_READ_TOKEN:'test-reader'},new Request('https://cold.site/api/live/prices'),{waitUntil:()=>assert.fail('Current prices should be returned directly')},undefined,{prices:expiredPrices});
+ const result=await response.json();assert.equal(result.fetchedAt,currentPrices.fetchedAt);assert.equal(livePartScore('prices',result,coldNow),8);assert.equal(priceReads,1);assert(result.persisted);assert(!result.refreshing);
+}finally{Date.now=realNow;globalThis.fetch=originalFetch;}
+
+// If stored prices are unavailable after the next day change, do not return an
+// expired in-memory response while upstream fetching runs in the background.
+const nextPriceNow=coldNow+4*86400;
+Date.now=()=>nextPriceNow*1000;
+globalThis.fetch=async url=>{assert.equal(new URL(url).origin,'https://web-api.tp.entsoe.eu');return new Response(xml([[1,70]],{kind:'price',end:'2026-11-10T00:00Z'}).replace('2026-01-01T00:00Z','2026-11-09T00:00Z').replace('<TimeSeries>','<TimeSeries><classificationSequence_AttributeInstanceComponent.position>1</classificationSequence_AttributeInstanceComponent.position>'));};
+try{
+ const response=await liveEndpoint('prices',{ENTSOE_TOKEN:'test-token'},new Request('https://cold.site/api/live/prices'),{waitUntil:()=>assert.fail('Expired prices must wait for current upstream data')});
+ const result=await response.json();assert.equal(result.fetchedAt,nextPriceNow);assert.equal(livePartScore('prices',result,nextPriceNow),17);assert(!result.refreshing);
+}finally{Date.now=realNow;globalThis.fetch=originalFetch;}

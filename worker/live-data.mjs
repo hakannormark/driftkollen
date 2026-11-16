@@ -172,6 +172,15 @@ export async function liveEndpoint(kind,env,request,ctx,baseline,initial={}){
    old={...collected,persisted:true};liveMemory.set(cacheId,old);
   }
  }
+ // Prices in the build seed expire at midnight. A cold isolate must read the
+ // collector's current prices before responding, rather than return that seed
+ // while a background refresh may outlive the isolate or browser request.
+ if(kind==='prices'&&(!old||now-old.fetchedAt>=ttls.prices||!livePartScore('prices',old,now))){
+  const collected=await persistentLive('prices','all',env);
+  if(collected&&livePartScore('prices',collected,now)>0&&(!old||livePartScore('prices',collected,now)>livePartScore('prices',old,now)||livePartScore('prices',collected,now)===livePartScore('prices',old,now)&&collected.fetchedAt>old.fetchedAt)){
+   old={...collected,persisted:true};liveMemory.set(cacheId,old);
+  }
+ }
  if(old&&now-old.fetchedAt<ttls[kind]&&(kind!=='prices'||old.windowEnd>=Math.floor(now/86400)*86400+2*86400))return Response.json({...old,checkedAt:now},{headers});
  const fail=e=>{const body=old?{...old,checkedAt:now,refreshError:'source_unavailable'}:{fetchedAt:null,checkedAt:now,status:'unavailable',error:['entsoe_not_configured','frequency_timeline_unverified','source_access_denied','source_rate_limit'].includes(e.message)?e.message:'source_unavailable'};liveFailures.set(cacheId,{at:now,body});return body};
  if(!livePending.has(cacheId))livePending.set(cacheId,fetchLivePart(kind,env,{baseline,area}).then(async d=>{
@@ -179,6 +188,6 @@ export async function liveEndpoint(kind,env,request,ctx,baseline,initial={}){
   liveMemory.set(cacheId,d);if(cache&&typeof ctx?.waitUntil==='function')ctx.waitUntil(cache.put(key,Response.json(d,{headers:{'Cache-Control':'max-age=86400'}})));return d;
  }).catch(fail).finally(()=>livePending.delete(cacheId)));
  const pending=livePending.get(cacheId);
- if(old&&typeof ctx?.waitUntil==='function'&&(kind!=='system'||livePartScore('system',old,now)>now-24*3600)){ctx.waitUntil(pending);return Response.json({...old,checkedAt:now,refreshing:true},{headers})}
+ if(old&&typeof ctx?.waitUntil==='function'&&(kind!=='system'||livePartScore('system',old,now)>now-24*3600)&&(kind!=='prices'||livePartScore('prices',old,now)>0)){ctx.waitUntil(pending);return Response.json({...old,checkedAt:now,refreshing:true},{headers})}
  return Response.json({...await pending,checkedAt:now},{headers});
 }
