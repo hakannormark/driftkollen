@@ -143,10 +143,12 @@ När ett område väljs visas publicerade dagen före-priser för innevarande oc
 
 Flödespilar och MW-etiketter ritas sist i kartans SVG, ovanpå prisskyltarna. Skyltarna är mindre; överlagret fångar inte mus-/tangentbordsval av områden.
 
-### Förbrukningskurvans kvalitetsmarkering och klickbar tidsaxel
+### Produktionsfördelning och klickbar tidsaxel
 
-Livelägets tidsdiagram och reglage väljer samma gemensamt täckta produktions-/förbrukningsintervall. Klick eller Enter/mellanslag i en grafkolumn flyttar tidsmarkeringen och uppdaterar värdena och reglaget. Luckor går inte att välja som kompletta observationer.
+Livelägets tidsdiagram och reglage väljer produktionsintervall oberoende av om förbrukningen finns för samma tid. Reglaget når senaste publicerade produktion; senare tider uppskattas inte. Förbrukningskurvan visas inte i livegrafen. Förbrukningskortets fördröjning och råvärdenas utfällbara tabell behålls. Historikgrafen visar fortsatt förbrukning.
 
-Förbrukningen kommer från ENTSO-E A65/A16 och återges oförändrad. Kraftiga förändringar mellan intilliggande perioder markeras med en varningsruta och orange streckad linje: minst 40 % och 250 MW. Regeln är en öppen granskningsmarkering, inte bevis på ett källfel, partiell rapportering eller verkligt bortkopplad last. Inga värden döljs eller korrigeras av regeln. Vid kontroll 2026-11-03 innehöll källan själv SE4-fallet 2 705 → 800 MW kl. 15.00 svensk tid; orsaken kunde inte oberoende verifieras. Samtidigt ändrades andra områdens värden kraftigt, medan rikssumman steg.
+Kraftslagens fördelning visas bredvid grafen på bred skärm och direkt under reglaget på mobil. Tabellen visar valt intervall, MW och andelar samt separat märkt uppskattning av egenanvänd solel. Under dragning uppdateras tabellen och markeringen utan att reglaget eller hela livevyn återskapas; övriga kort uppdateras när reglaget släpps. Klick eller Enter/mellanslag i en grafkolumn väljer samma produktionsintervall. Saknad produktion fylls inte med noll, och uppmätt noll förblir ett valbart värde.
+
+Historikens förbrukning kommer från ENTSO-E A65/A16 och återges oförändrad. Kraftiga förändringar mellan intilliggande perioder markeras med en varningsruta och orange streckad linje: minst 40 % och 250 MW. Regeln är en öppen granskningsmarkering, inte bevis på ett källfel, partiell rapportering eller verkligt bortkopplad last. Markeringen ändrar inte råvärden. Vid kontroll 2026-11-03 innehöll källan själv SE4-fallet 2 705 → 800 MW kl. 15.00 svensk tid; orsaken kunde inte oberoende verifieras. Samtidigt ändrades andra områdens värden kraftigt, medan rikssumman steg. I livevyn används fortsatt två rapporterade timmars marginal för förbrukningskortet; detta begränsar inte längre produktionsreglaget.
 
 De åtta sammanhängande analyserna, timarkivet och beräkningsreglerna finns i [ANALYSER.md](docs/ANALYSER.md). Historik hämtas stegvis; gränssnittet markerar ofullständiga perioder.
