@@ -6,7 +6,9 @@
       "sourceId": "46WPU0000000036O",
       "canonicalId": "46WPU0000000093C",
       "name": "Porsi",
-      "generatorIds": ["46WGU0000000038Q"],
+      "generatorIds": [
+        "46WGU0000000038Q"
+      ],
       "verifiedAt": "2026-11-10",
       "evidence": {
         "ummMessageId": "919bad80-c545-4196-82f8-d6d88bb4dabd",
@@ -17,6 +19,25 @@
         "entsoeGeneratorName": "Porsi G3",
         "entsoeParentId": "46WPU0000000036O",
         "explanation": "Both current sources link the same exact generator EIC to sourceId. canonicalId is retained solely as the existing archive identity, avoiding a duplicate plant or rekeying historical data."
+      }
+    },
+    {
+      "sourceId": "46WPU00000000024",
+      "canonicalId": "46WPU00000000796",
+      "name": "Halmstad Gas Turbines",
+      "generatorIds": [
+        "46WGU00000000135"
+      ],
+      "verifiedAt": "2026-11-25",
+      "evidence": {
+        "ummMessageId": "ff2b73d3-0eac-4834-a3d3-d49098daa184",
+        "ummVersion": 1,
+        "ummPublishedAt": "2026-11-24T08:44:54.8850140Z",
+        "entsoeDocumentType": "A73",
+        "entsoeUTCDate": "2026-11-19",
+        "entsoeGeneratorName": "Halmstadverket G12",
+        "entsoeParentId": "46WPU00000000024",
+        "explanation": "Current UMM and A73 identify the same exact G12 generator EIC under sourceId. The published archive already stores that generator under canonicalId. Retain that internal identity, without rekeying or duplicating its historical energy; original source IDs remain unchanged."
       }
     }
   ]

@@ -73,6 +73,23 @@ class EntsoeTests(unittest.TestCase):
             self.assertEqual(out['meta']['identityEvidence'][0]['generatorIds'],[generator])
             self.assertEqual(record['units'][0]['parent'],source,'The original source record is not rewritten')
 
+    def test_halmstad_source_id_does_not_create_another_plant(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'data').mkdir();cache=root/'cache';cache.mkdir()
+            source='46WPU00000000024';canonical='46WPU00000000796';generator='46WGU00000000135'
+            versions=[{'units':[{'id':parent,'sub':generator,'name':'Halmstad Gas Turbines','fuel':6}]} for parent in [canonical,source]]
+            (root/'data/snapshot.json').write_text(json.dumps({'threads':[{'versions':versions}]}))
+            day=dt.date(2026,11,19);record={'status':'data','units':[{'id':generator,'parent':source,'name':'Halmstadverket G12','fuel':'B06','days':[[stamp('2026-11-18T23:00Z'),0,24]]}]}
+            (cache/(str(day)+'.json')).write_text(json.dumps(record))
+            before=json.dumps(record)
+            with patch.object(import_entsoe,'ROOT',root),patch.object(import_entsoe,'CACHE',cache):build_dataset([day])
+            out=json.loads((root/'data/unit-production.json').read_text())
+            self.assertEqual([u['id'] for u in out['units']],[canonical])
+            self.assertEqual(out['units'][0]['days'][0][1:],[0,24,1],'Reported zero remains an observed complete day')
+            self.assertEqual(out['units'][0]['generators'],{generator:'Halmstadverket G12'})
+            self.assertEqual(out['meta']['productionUnitAliases'][source],canonical)
+            self.assertEqual(json.dumps(record),before)
+
 
 if __name__ == '__main__':
     unittest.main()
