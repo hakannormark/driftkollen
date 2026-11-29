@@ -4,17 +4,17 @@ Användaren valde 2026-11-03 en lösning utan R2. R2 har inte aktiverats. Den ti
 
 ## Arkitektur
 
-- **Nuvarande privata Sites-sajt:** webbsida, analyser, besöksuppdateringar och ett serveranrop till datatjänsten. Åtkomsten för besökare bevaras.
+- **Nuvarande publika Sites-sajt:** webbsida, analyser, besöksuppdateringar och ett serveranrop till datatjänsten. Åtkomsten för besökare bevaras.
 - **Cloudflare Worker `driftkollen-data`:** separat API för maskiner. Alla vägar kräver en läs- eller skrivhemlighet; inga publika data-/skrivvägar öppnas. Ingen Cloudflare-administrationstoken ges till importjobben.
 - **D1 `driftkollen`:** aktiv datautgåva, tidigare utgåvor, körstatus, källstatus, händelseindex, nya versionsrättningar, objektstorlekar och skrivbudget.
 - **Workers KV `driftkollen-data`:** komprimerade källsvar, normaliserade arkivdelar och de sju senaste materialiserade läskopiorna.
-- **Privat GitHub-repo:** källkod, SQL-migreringar och schemalagda Linuxjobb. Importerade driftdata skrivs till Cloudflare, inte som återkommande Git-commits eller kortlivade Actions-artifacts.
+- **Publikt GitHub-repo:** källkod, SQL-migreringar och schemalagda Linuxjobb. Importerade driftdata skrivs till Cloudflare, inte som återkommande Git-commits eller kortlivade Actions-artifacts.
 
 Sajten behöver inte byggas om eller publiceras när nya data kommer. `/api/snapshot` hämtar den godkända datautgåvan på servern. Den egna datatjänsten levererar gzip som binär fil med en separat formatmarkering; Sites-servern avkodar till verklig JSON före svaret till webbläsaren. Därmed återinförs inte felet med gzip-byte som tolkas som JSON. Webbläsaren hämtar historiken utan att återanvända en tidigare dygnscachad startläsning. API-svaret har högst fem minuters klientcache; den interna reservkopian kan finnas i ett dygn och kontrolleras mot datatjänsten efter fem minuter. En senast godkänd servercache används vid fel; utan den finns den daterade inbäddade reservhistoriken.
 
 ## Hämtningar
 
-Cloudflare är från 5 november den primära schematriggern. `*/5 * * * *` UTC gör en liten kontroll och startar vid behov arbetsflödet i det privata GitHub-repot via GitHubs dispatch-API. Ordinarie insamling startas när senaste livekörningen är minst 60 minuter gammal. Mellan dessa tillfällen kan en uttryckligen aktiverad engångspåfyllning fortsätta äldre historik. Kontrollen är alltså tätare än själva liveinsamlingen. Själva importerna körs fortfarande på Linux i GitHub Actions; inga stora importer flyttas till Workerns korta CPU-budget. Aktivt insamlingslås eller en dispatch under de senaste fem minuterna hindrar dubbelstart. GitHubs egna scheman finns som reserv: `37 */4 * * *` och en daglig körning `43 3 * * *`. Svenska klockslag för dygnskörningen är 04.43 på vintern och 05.43 på sommaren. Ingen exakt leveranstid garanteras av dessa tjänster.
+Cloudflare är från 5 november den primära schematriggern. `*/5 * * * *` UTC gör en liten kontroll och startar vid behov arbetsflödet i det publika GitHub-repot via GitHubs dispatch-API. Ordinarie insamling startas när senaste livekörningen är minst 60 minuter gammal. Mellan dessa tillfällen kan en uttryckligen aktiverad engångspåfyllning fortsätta äldre historik. Kontrollen är alltså tätare än själva liveinsamlingen. Själva importerna körs fortfarande på Linux i GitHub Actions; inga stora importer flyttas till Workerns korta CPU-budget. Aktivt insamlingslås eller en dispatch under de senaste fem minuterna hindrar dubbelstart. GitHubs egna scheman finns som reserv: `37 */4 * * *` och en daglig körning `43 3 * * *`. Svenska klockslag för dygnskörningen är 04.43 på vintern och 05.43 på sommaren. Ingen exakt leveranstid garanteras av dessa tjänster.
 
 `scripts/run_collection.py` samordnar jobben. En tidsbegränsad D1-låsning förhindrar att molnjobb och manuella importer skriver samtidigt. Jobb prioriteras live → senaste UMM → eventuell saknad dygnsproduktion → återupptagbara kontroller → äldre timhistorik. Färsk, lyckad liveinsamling återanvänds vid dubbla triggers. Varje timjobb kontrollerar båda dygnskällornas senaste lyckade hämtning mot gränsen 03.43 UTC. En missad dygnshämtning hämtas ikapp när nästa jobb faktiskt startar. Äldre månadsrättningar räknas inte som en kontroll av dagens produktion.
 
@@ -67,7 +67,7 @@ Livelägets nio delar ger högst 216 nya objekt vid 24 ordinarie timkörningar. 
 
 Arkivets storlek, Driftkollens använda/reserverade dygnsskrivningar med återställningstid och källornas senaste lyckade uppdatering visas i Metod & data. Skrivbudgeten varnas vid 80 procent. Kontots övriga användning ingår inte i sajtens räknare och måste följas i Cloudflare. Lagringen är inte obegränsad; när gränsen närmar sig krävs ett uttryckligt val om en annan arkivlösning eller bevarandepolicy. Historiska rättningar raderas inte tyst för att hålla budgeten. Aktuella data och senaste godkända utgåva kan fortsätta läsas när nya importer har stoppats, förutsatt att kontots läskvot också är tillgänglig.
 
-GitHub-jobbens verkliga körtider och annan kontoanvändning måste följas. Ett privat repo har en begränsad inkluderad Actions-budget, inte obegränsad gratis beräkning. Fel och uteblivna uppdateringar syns i källstatus och Actions körhistorik. Inga automatiska uppgraderingar eller inköp görs.
+GitHub-repot gjordes publikt 29 november 2026 efter skanning av hela Git-historiken och kontroll mot de aktiva nycklarna, utan fynd. Standard-Linuxjobben i det publika repot är kostnadsfria och drar inte från kontots inkluderade beräkningspott för privata repo. Ingen betalplan aktiverades och insamlingstakten behölls. GitHubs tjänstegränser, eventuella andra GitHub-produkter och Cloudflares separata kvoter gäller fortsatt. Fel och uteblivna uppdateringar syns i källstatus och Actions körhistorik. Inga automatiska uppgraderingar eller inköp görs.
 
 ## Filer och drift
 
@@ -80,9 +80,9 @@ GitHub-jobbens verkliga körtider och annan kontoanvändning måste följas. Ett
 - `scripts/collect.py`, `scripts/collector.py`: historikimport, normalisering, arkivering och verifiering.
 - `scripts/collect-live.mjs`: oberoende insamling av livelägets data.
 - `.github/workflows/collect.yml`: manuell och schemalagd molnkörning, med läsbehörighet till repot.
-- `worker/data-service.mjs`: privat Sites-brygga med enbart läsbehörighet.
+- `worker/data-service.mjs`: autentiserad Sites-brygga med enbart läsbehörighet.
 
-GitHub Secrets: `ENTSOE_TOKEN`, `DRIFT_WRITE_TOKEN`. GitHub variable: `DRIFT_DATA_URL`. Cloudflare Worker Secrets: `READ_TOKEN`, `WRITE_TOKEN`, `GITHUB_DISPATCH_TOKEN`. Sites runtime: `DRIFT_DATA_URL`, `DRIFT_READ_TOKEN`, befintlig `ENTSOE_TOKEN`. Värdena finns aldrig i versionshanterade filer. Databasen/KV ligger i användarens konto; `.openai/hosting.json` fortsätter identifiera den separata privata Sites-publiceringen och deklarerar inte dessa externa bindningar.
+GitHub Secrets: `ENTSOE_TOKEN`, `DRIFT_WRITE_TOKEN`. GitHub variable: `DRIFT_DATA_URL`. Cloudflare Worker Secrets: `READ_TOKEN`, `WRITE_TOKEN`, `GITHUB_DISPATCH_TOKEN`. Sites runtime: `DRIFT_DATA_URL`, `DRIFT_READ_TOKEN`, befintlig `ENTSOE_TOKEN`. Värdena finns aldrig i versionshanterade filer. Databasen/KV ligger i användarens konto; `.openai/hosting.json` fortsätter identifiera den separata publika Sites-publiceringen och deklarerar inte dessa externa bindningar.
 
 ## Officiella referenser
 

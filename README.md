@@ -2,6 +2,8 @@
 
 Svenskt analysverktyg för historiska produktionsbegränsningar, ändrade sluttider och uppmätt elproduktion. Byggt på verkliga källsvar; inga syntetiska observationer används.
 
+GitHub-repot är publikt sedan 29 november 2026. Insamlingen körs med standard-Linux i GitHub Actions och belastar därför inte kontots inkluderade beräkningspott för privata repo. ENTSO-E- och lagringsnycklar ligger fortsatt i GitHub Secrets och servermiljön. Cloudflares separata gränser gäller fortfarande.
+
 ## Dokumentation
 
 - [Arkitektur, förvaltning och återställning](docs/ARCHITECTURE.md)
@@ -12,7 +14,7 @@ Svenskt analysverktyg för historiska produktionsbegränsningar, ändrade slutti
 - [Plan för egen Cloudflare-drift](docs/CLOUDFLARE-FLYTT.md)
 - [Sparade förbättringar av solmodellen · parkerade](docs/SOLMODELL-BACKLOG.md)
 
-Samlad kontroll: `npm test` eller `node scripts/check.mjs`. Beständig insamling använder D1 och Workers KV i det egna Cloudflare-kontot; R2 används inte. GitHub Actions kör importerna enligt workflowfilen. Befintlig Sites-publicering är privat och läser senaste godkända datautgåva utan ompublicering. Se driftplanen för faktiska gränser och scheman.
+Samlad kontroll: `npm test` eller `node scripts/check.mjs`. Beständig insamling använder D1 och Workers KV i det egna Cloudflare-kontot; R2 används inte. GitHub Actions kör importerna enligt workflowfilen. Befintlig Sites-publicering är publik och läser senaste godkända datautgåva utan ompublicering. Se driftplanen för faktiska gränser och scheman.
 
 ## Kapacitetsfaktor, metodfilter och elkarta
 
@@ -87,7 +89,7 @@ Generatorer kopplas med exakta EIC-relationer från UMM och A73, aldrig med namn
 
 ## Publicering
 
-Sites-identitet och audience finns i `.openai/hosting.json`/Sites. Standard är privat åtkomst för ägaren. `scripts/build.sh` bäddar in komprimerad snapshot och webbfiler i en Worker ESM, utan externa kodpaket. Servern tillåter endast fasta publika datakällor och GET/HEAD; användaren kan inte ange godtyckliga proxy-URL:er. Fel från en extern källa ersätter inte historiken med påhittade värden.
+Sites-identitet och audience finns i `.openai/hosting.json`/Sites. Befintlig publik åtkomst ska bevaras. `scripts/build.sh` bäddar in komprimerad snapshot och webbfiler i en Worker ESM, utan externa kodpaket. Servern tillåter endast fasta publika datakällor och GET/HEAD; användaren kan inte ange godtyckliga proxy-URL:er. Fel från en extern källa ersätter inte historiken med påhittade värden.
 
 CSV kan exporteras för valda störningsrader eller produktionsdygn. Originalmeddelanden är länkade i varje versionskedja; full snapshot och enskilda kedjor kan hämtas som JSON.
 

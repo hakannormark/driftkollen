@@ -8,7 +8,7 @@ ENTSO-E A73             → import_entsoe.py               → unit-production.j
 web/* + worker/runtime.mjs + worker/live-data.mjs + JSON  → generate-worker.mjs
                                                         → worker/index.js
                                                         → build.sh → dist/server/index.js
-                                                        → Sites privat publicering
+                                                        → Sites publik publicering
 ```
 
 Webbläsaren gör historisk filtrering/visualisering på snapshoten. Den inbäddade historiken är en daterad reserv. Den aktiva historiken hämtas från den separata D1/KV-datatjänsten enligt DRIFTPLAN.md. `/api/live/*` gör fasta serveranrop med separata cachetider. Besöksuppdateringar ändrar inte Git eller grundsnapshoten. `data/live-seed.json` är en daterad reserv vid tom cache/källfel, inte ett aktuellt mätvärde bara för att sidan har laddats om.
@@ -29,15 +29,15 @@ Webbläsaren gör historisk filtrering/visualisering på snapshoten. Den inbädd
 
 ## Hemligheter och GitHub
 
-`ENTSOE_TOKEN` ska finnas som serverhemlighet. Lokal import kan läsa `../.secrets/entsoe-token.txt` utanför repot. Vid en framtida Actions-import läggs hemligheten i GitHub Actions Secrets. Token ska inte hamna i kommandoradsargument, loggar eller versionshanterade filer. `.env*`, hemlighetsfiler, råcache och byggarkiv ignoreras.
+`ENTSOE_TOKEN` ska finnas som serverhemlighet. Lokal import kan läsa `../.secrets/entsoe-token.txt` utanför repot. Actions-importerna läser hemligheten från GitHub Actions Secrets. Token ska inte hamna i kommandoradsargument, loggar eller versionshanterade filer. `.env*`, hemlighetsfiler, råcache och byggarkiv ignoreras.
 
-Sites håller en egen källhistorik för publicering. GitHub-repot är en separat privat kopia för förvaltning. En push till GitHub aktiverar inte datainsamling eller Cloudflare-driftsättning. `.openai/hosting.json` identifierar befintlig Sites-publicering och innehåller inga hemligheter. Bevara dess identitet vid Sites-uppdateringar.
+Sites håller en egen källhistorik för publicering. GitHub-repot är en separat publik kopia för förvaltning sedan 29 november 2026. En push till GitHub aktiverar inte datainsamling eller Cloudflare-driftsättning. `.openai/hosting.json` identifierar befintlig Sites-publicering och innehåller inga hemligheter. Bevara dess identitet vid Sites-uppdateringar.
 
 ## Kontroller och återställning
 
 Kör `node scripts/check.mjs` för projektets tester och bygg-/artefaktkontroll. Importtester använder fixtures och befintlig data; inget test ska kräva en publicerad ENTSO-E-token. Tester täcker bland annat gzip/JSON-regression, DST, luckor, överlapp, återstartsprognoser, kapacitetsreferenser och livesvar.
 
-Återställ publicering genom att publicera en tidigare verifierad version med samma privata åtkomst. Felaktiga källsvar ska inte ersätta en godkänd datautgåva med tomma eller påhittade värden. D1/KV-datatjänsten har beständig arkivering, validerade datautgåvor och oberoende rekonstruktionstest. R2 används inte.
+Återställ publicering genom att publicera en tidigare verifierad version med samma publika åtkomst. Felaktiga källsvar ska inte ersätta en godkänd datautgåva med tomma eller påhittade värden. D1/KV-datatjänsten har beständig arkivering, validerade datautgåvor och oberoende rekonstruktionstest. R2 används inte.
 
 ## Separat insamling i användarens Cloudflare-konto
 
