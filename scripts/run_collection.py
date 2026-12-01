@@ -101,7 +101,7 @@ class Runner:
             result=self.execute(args,'maintenance');after=self.backend.get('/v1/budget?class=maintenance')
             detail={'writes':max(0,after['used']-before['used']),'estimatedWrites':cost}
             status='succeeded' if result==0 else 'deferred' if result==75 else 'failed'
-            if status!='succeeded':detail['reason']=(self.pause_reason or 'priority_budget_reserved') if result==75 else 'stage_failed'
+            if status!='succeeded':detail['reason']=(self.pause_reason or 'source_or_budget_deferred') if result==75 else 'stage_failed'
             retry_minutes=10 if self.pause_reason in ('time_window','collector_busy') else 120 if result==75 else 360
             self.backend.post('/v1/maintenance',{**base,'status':status,'detail':detail,**({'retryAfter':(dt.datetime.now(UTC)+dt.timedelta(minutes=retry_minutes)).isoformat()} if result else {})})
             if status=='failed':self.failed=True

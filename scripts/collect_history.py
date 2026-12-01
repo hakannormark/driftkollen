@@ -37,8 +37,9 @@ def archive_sources(backend,raw,values,checks,previous_meta=None):
 
 
 def collect_month(month, backend, token, previous=None,previous_meta=None):
-    y,m=map(int,month.split('-'));start=int(dt.datetime(y,m,1,tzinfo=UTC).timestamp());end=int(dt.datetime(y+(m==12),m%12+1,1,tzinfo=UTC).timestamp());end=min(end,int(time.time()//3600)*3600)
-    if end<=start:raise SafeError('future_month')
+    now=time.time()
+    y,m=map(int,month.split('-'));start=int(dt.datetime(y,m,1,tzinfo=UTC).timestamp());end=int(dt.datetime(y+(m==12),m%12+1,1,tzinfo=UTC).timestamp());end=min(end,int(now//3600)*3600)
+    if end<=start:raise SafeError('history_month_not_ready' if start<=now else 'future_month')
     raw={};checks={};values={};tasks=[]
     for area,c in CONFIG['areas'].items():
         for kind,args in [('generation',{'documentType':'A75','processType':'A16','in_Domain':c['id']}),('load',{'documentType':'A65','processType':'A16','outBiddingZone_Domain':c['id']}),('price',{'documentType':'A44','in_Domain':c['id'],'out_Domain':c['id'],'contract_MarketAgreement.type':'A01'})]:
@@ -146,6 +147,8 @@ def main():
             previous_meta=backend.get('/v1/history-meta?month='+month)
         try:collect_month(month,backend,token,previous,previous_meta)
         except (SafeError,ValueError) as e:
+            if str(e)=='history_month_not_ready':
+                print(json.dumps({'month':month,'status':'deferred','reason':'no_complete_hour_yet'}),flush=True);raise SystemExit(1 if failures else 75)
             if str(e)=='budget_deferred':print('History paused by server priority budget; uploaded parts remain reusable.',flush=True);raise SystemExit(75)
             failures.append(month);backend.post('/v1/history-failure',{'month':month});print(json.dumps({'month':month,'status':'failed','error':'history_month_unavailable'}),flush=True)
         count+=1

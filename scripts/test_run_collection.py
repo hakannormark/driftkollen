@@ -52,5 +52,15 @@ class CollectionCoordinatorTests(unittest.TestCase):
         statuses=[c.args[1]['status'] for c in b.post.call_args_list if c.args[0]=='/v1/maintenance']
         self.assertIn('failed',statuses);self.assertIn('succeeded',statuses)
 
+    def test_new_month_deferral_is_retried_without_failing_the_workflow(self):
+        b=Mock();b.post.return_value={'acquired':True}
+        task={'id':'2026-12-01.history-recent.2026-12','kind':'history-recent','cycle':'2026-12-01','month':'2026-12','status':'pending'}
+        b.get.side_effect=lambda path:{'tasks':[task]} if path=='/v1/maintenance' else {'months':[]} if path=='/v1/history-index' else {'available':100,'used':0}
+        r=Runner(b,command=Mock(return_value=SimpleNamespace(returncode=75)));r.maintenance(max_tasks=1)
+        self.assertFalse(r.failed)
+        saved=b.post.call_args.args[1]
+        self.assertEqual(saved['status'],'deferred');self.assertIn('retryAfter',saved)
+        self.assertEqual(saved['detail']['reason'],'source_or_budget_deferred')
+
 
 if __name__=='__main__':unittest.main()
