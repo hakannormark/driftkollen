@@ -1,12 +1,28 @@
 import datetime as dt
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 from types import SimpleNamespace
 from run_collection import Runner,weekly_cycle,next_older_month,tasks_for_cycle
 from collector import UTC
 
 
 class CollectionCoordinatorTests(unittest.TestCase):
+    def test_live_retry_is_bounded_and_does_not_hide_persistent_errors(self):
+        for attempts,expected in [([1,0],0),([1,1],1),([1,75],1),([75],0),([0],0)]:
+            with self.subTest(attempts=attempts):
+                b=Mock();b.post.return_value={'acquired':True};b.get.return_value={'sources':[],'available':100}
+                r=Runner(b);r.execute=Mock(side_effect=attempts+[0])
+                r.daily=Mock();r.maintenance=Mock();r.history=Mock()
+                with patch('run_collection.time.sleep') as sleep:
+                    self.assertEqual(r.run('hourly'),expected)
+                live_calls=[c for c in r.execute.call_args_list if c.args==(['collect-live.mjs'],'live')]
+                self.assertEqual(len(live_calls),len(attempts))
+                if len(attempts)==2:sleep.assert_called_once_with(10)
+                else:sleep.assert_not_called()
+                self.assertEqual(r.execute.call_args.args,(['collect.py','umm'],'umm'),'UMM continues after a failed live source')
+                r.daily.assert_called_once();r.maintenance.assert_called_once();r.history.assert_called_once()
+                self.assertEqual(b.post.call_args.args[1]['action'],'release')
+
     def test_weekly_boundary_and_rotation_advance_only_from_saved_cursor(self):
         self.assertEqual(weekly_cycle(dt.datetime(2026,11,8,3,42,tzinfo=UTC)),'2026-11-01')
         self.assertEqual(weekly_cycle(dt.datetime(2026,11,8,3,43,tzinfo=UTC)),'2026-11-08')

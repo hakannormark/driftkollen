@@ -125,7 +125,15 @@ class Runner:
                 s=self.backend.get('/v1/status');recent={x['source']:x for x in s['sources']};now=dt.datetime.now(UTC)
                 last=recent.get('live',{}).get('successful_at')
                 if not last or (now-dt.datetime.fromisoformat(last.replace('Z','+00:00'))).total_seconds()>2400:
-                    if self.execute(['collect-live.mjs'],'live') not in (0,75):self.failed=True
+                    result=self.execute(['collect-live.mjs'],'live')
+                    if result not in (0,75):
+                        # The live collector fails when no part could be updated.
+                        # Retry once within the same lease and work window; an
+                        # actual failed first attempt must not become green just
+                        # because the retry is deferred for lack of time.
+                        print('Live collection failed; retrying once after 10 seconds.',flush=True)
+                        time.sleep(10)
+                        if self.execute(['collect-live.mjs'],'live')!=0:self.failed=True
             if kind in ('hourly','umm'):
                 if self.budget('umm',16):
                     if self.execute(['collect.py','umm'],'umm') not in (0,75):self.failed=True
