@@ -58,6 +58,14 @@ try{
  assert((await(await call('/v1/archive/candidates')).json()).objects.some(o=>o.key===coldKey));
  assert.equal((await call('/v1/archive/move',{method:'POST',data:{owner:'cold-test',key:coldKey,url:coldURL}})).status,409,'An archive writer must hold the collection lease');
  await call('/v1/lease',{method:'POST',data:{owner:'cold-test',action:'acquire'}});
+ const recentKey=await upload('recent raw retained','raw'),liveKey=await upload('active live retained','live');
+ sql.prepare('UPDATE objects SET created_at=? WHERE key=?').run('2026-01-01T00:00:00Z',liveKey);
+ sql.prepare('INSERT INTO live_heads VALUES (?,?,?,?)').run('system:SE1',liveKey,Date.now()/1000,'test');
+ assert.equal((await call('/v1/archive/move',{method:'POST',data:{owner:'cold-test',key:recentKey,url:coldURL}})).status,400,'Recent originals remain hot');
+ assert.equal((await call('/v1/archive/move',{method:'POST',data:{owner:'cold-test',key:liveKey,url:coldURL}})).status,409,'An active live head is never moved');
+ assert(values.has(recentKey)&&values.has(liveKey));
+ const candidates=(await(await call('/v1/archive/candidates')).json()).objects;
+ assert(!candidates.some(o=>o.key===recentKey||o.key===liveKey));
  const move=data=>call('/v1/archive/move',{method:'POST',data:{owner:'cold-test',key:coldKey,url:coldURL,...data}});
  assert.equal((await move({url:'https://example.com/archive.bin'})).status,400,'Only fixed repository release assets are accepted');
  assert.equal((await move()).status,500,'Damaged download prevents eviction');assert(values.has(coldKey));

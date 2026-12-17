@@ -14,7 +14,7 @@ GitHub-repot är publikt sedan 29 november 2026. Insamlingen körs med standard-
 - [Plan för egen Cloudflare-drift](docs/CLOUDFLARE-FLYTT.md)
 - [Sparade förbättringar av solmodellen · parkerade](docs/SOLMODELL-BACKLOG.md)
 
-Samlad kontroll: `npm test` eller `node scripts/check.mjs`. Beständig insamling använder D1 och Workers KV i det egna Cloudflare-kontot; R2 används inte. GitHub Actions kör importerna enligt workflowfilen. Befintlig Sites-publicering är publik och läser senaste godkända datautgåva utan ompublicering. Se driftplanen för faktiska gränser och scheman.
+Samlad kontroll: `npm test` eller `node scripts/check.mjs`. Beständig insamling använder D1 och Workers KV i det egna Cloudflare-kontot, kompletterat med [krypterade original i GitHub Releases](docs/COLD-ARCHIVE.md) från 17 december 2026; R2 används inte. GitHub Actions kör importerna enligt workflowfilen. Befintlig Sites-publicering är publik och läser senaste godkända datautgåva utan ompublicering. Se driftplanen för faktiska gränser och scheman.
 
 ## Kapacitetsfaktor, metodfilter och elkarta
 
