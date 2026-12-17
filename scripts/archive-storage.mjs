@@ -26,6 +26,9 @@ async function upload(file,bytes){
 }
 let locked=false,dir;
 try{
+ // Check old cold originals even on days when no space needs freeing.
+ let checked=0;for(let i=0;i<3;i++)checked+=(await json('/v1/archive/verify',{})).checked;
+ console.log(JSON.stringify({archive:'existing_copies_verified',checked}));
  const status=await json('/v1/status');
  if(status.archive.bytes<threshold&&!process.argv.includes('--force')){console.log(JSON.stringify({archive:'not_needed',hotBytes:status.archive.bytes,threshold}));process.exit(0);}
  locked=(await json('/v1/lease',{owner,action:'acquire'})).acquired;

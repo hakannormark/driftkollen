@@ -80,7 +80,10 @@ try{
  assert.equal(sql.prepare('SELECT bytes FROM storage_usage').get().bytes,usedBefore-original.byteLength);
  const quotaBefore=(await(await call('/v1/status')).json()).kvWrites.used;
  await upload('immutable old original','raw');assert.equal((await(await call('/v1/status')).json()).kvWrites.used,quotaBefore,'An archived object is reused without a new KV write');
- damaged=true;assert.equal((await call('/v1/blob?key='+coldKey)).status,500,'An unavailable archive is an error, never fabricated data');damaged=false;
+ assert.equal((await call('/v1/archive/verify',{method:'POST',data:{},token:env.READ_TOKEN})).status,403);
+ assert.equal((await(await call('/v1/archive/verify',{method:'POST',data:{}})).json()).checked,1,'Daily maintenance checks previous cold originals without consuming KV writes');
+ damaged=true;assert.equal((await call('/v1/archive/verify',{method:'POST',data:{}})).status,500,'Existing archive damage must make the daily check fail');
+ assert.equal((await call('/v1/blob?key='+coldKey)).status,500,'An unavailable archive is an error, never fabricated data');damaged=false;
  const cold=(await(await call('/v1/status')).json()).archive.cold;assert.equal(cold.count,1);assert.equal(cold.bytes,original.byteLength);
  // Crash after verified registration but before accounting: read fallback and retry both work.
  sql.prepare('UPDATE object_archives SET evicted_at=NULL WHERE key=?').run(coldKey);

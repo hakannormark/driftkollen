@@ -24,6 +24,12 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(dispatchCollection(
  try{
   if(path.startsWith('/v1/archive/')){
    if(!write)return json({error:'forbidden'},403);
+   if(path==='/v1/archive/verify'&&method==='POST'){
+    const row=await env.DB.prepare('SELECT a.key,a.url,o.bytes FROM object_archives a JOIN objects o ON o.key=a.key WHERE a.evicted_at IS NOT NULL ORDER BY a.verified_at,a.key LIMIT 1').first();
+    if(!row)return json({checked:0});
+    const bytes=await retrieve(env,row.key,row.url);if(bytes.byteLength!==row.bytes)throw Error('archive_size_mismatch');
+    await env.DB.prepare('UPDATE object_archives SET verified_at=? WHERE key=?').bind(new Date().toISOString(),row.key).run();return json({checked:1});
+   }
    if(path==='/v1/archive/candidates'&&method==='GET')return json({objects:await archiveCandidates(env)});
    if(path==='/v1/archive/move'&&method==='POST'){const result=await moveOriginal(env,await body(request));return json(result,result.status||200);}
   }
