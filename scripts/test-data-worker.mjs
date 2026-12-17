@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import worker from '../cloudflare/data-worker.mjs';
-const sql=new DatabaseSync(':memory:');for(const name of ['0001_collection.sql','0002_usage_and_live.sql','0003_hourly_history.sql','0004_history_revisions.sql','0005_maintenance.sql'])sql.exec(fs.readFileSync(new URL('../cloudflare/migrations/'+name,import.meta.url),'utf8'));
+import {seal,digest,open} from '../cloudflare/cold-archive.mjs';
+const sql=new DatabaseSync(':memory:');for(const name of ['0001_collection.sql','0002_usage_and_live.sql','0003_hourly_history.sql','0004_history_revisions.sql','0005_maintenance.sql','0006_cold_archive.sql'])sql.exec(fs.readFileSync(new URL('../cloudflare/migrations/'+name,import.meta.url),'utf8'));
 class Statement{constructor(query){this.query=query;this.args=[];}bind(...args){this.args=args;return this;}async first(){return sql.prepare(this.query).all(...this.args)[0]||null;}async all(){return {results:sql.prepare(this.query).all(...this.args)};}async run(){const r=sql.prepare(this.query).run(...this.args);return {meta:{changes:Number(r.changes)}};}}
 const values=new Map(),invisible=new Set(),env={READ_TOKEN:'r'.repeat(43),WRITE_TOKEN:'w'.repeat(43),DB:{prepare:q=>new Statement(q),async batch(statements){if(!statements.length)throw Error('D1 batches require a statement');sql.exec('BEGIN');try{const rs=[];for(const s of statements)rs.push(await s.run());sql.exec('COMMIT');return rs;}catch(e){sql.exec('ROLLBACK');throw e;}}},ARCHIVE:{async put(key,buffer,{metadata}){values.set(key,{buffer,metadata});},async delete(key){values.delete(key);},async getWithMetadata(key){const d=!invisible.has(key)&&values.get(key);return {value:d?new Response(d.buffer).body:null,metadata:d?.metadata};}}};
 const call=(path,{method='GET',data,token=env.WRITE_TOKEN,headers={}}={})=>worker.fetch(new Request('https://private.local'+path,{method,headers:{Authorization:'Bearer '+token,...headers},...(data!==undefined?{body:typeof data==='string'||data instanceof Uint8Array?data:JSON.stringify(data)}:{})}),env);
@@ -41,6 +42,49 @@ assert.equal((await(await call('/v1/history-index')).json()).months[0].month,'20
 assert(!JSON.stringify(await(await call('/v1/history-index')).json()).includes('rawKeys'),'Browser index remains small as source checksum metadata grows');
 assert.deepEqual((await(await call('/v1/history-meta?month=2025-01')).json()).rawKeys,[],'The importer can request full provenance for one month');
 assert.equal((await call('/v1/history-meta?month=invalid')).status,400);
+// Cold originals are authenticated and byte-identical; a failed move never loses KV data.
+env.COLD_ARCHIVE_KEY='a'.repeat(64);
+const coldKey=await upload('immutable old original','raw');
+sql.prepare('UPDATE objects SET created_at=? WHERE key=?').run('2026-01-01T00:00:00Z',coldKey);
+const original=values.get(coldKey).buffer,cipher=await seal(env.COLD_ARCHIVE_KEY,coldKey,original);
+assert.equal(new TextDecoder().decode(await open(env.COLD_ARCHIVE_KEY,coldKey,cipher)),'immutable old original');
+await assert.rejects(open('b'.repeat(64),coldKey,cipher),'Wrong encryption key must fail authentication');
+await assert.rejects(open(env.COLD_ARCHIVE_KEY,'raw/wrong-identity',cipher),'Original identity is authenticated as AAD');
+const coldURL='https://github.com/hakannormark/driftkollen/releases/download/archive-2026-12-17/object-'+await digest(cipher)+'.bin';
+const fetchBefore=globalThis.fetch;let damaged=true;
+globalThis.fetch=async(url,options)=>{assert.equal(url,coldURL);assert(!options.headers?.Authorization,'No machine token is sent to GitHub');return new Response(damaged?new Uint8Array([0]):cipher);};
+try{
+ assert.equal((await call('/v1/archive/candidates',{token:env.READ_TOKEN})).status,403);
+ assert((await(await call('/v1/archive/candidates')).json()).objects.some(o=>o.key===coldKey));
+ assert.equal((await call('/v1/archive/move',{method:'POST',data:{owner:'cold-test',key:coldKey,url:coldURL}})).status,409,'An archive writer must hold the collection lease');
+ await call('/v1/lease',{method:'POST',data:{owner:'cold-test',action:'acquire'}});
+ const move=data=>call('/v1/archive/move',{method:'POST',data:{owner:'cold-test',key:coldKey,url:coldURL,...data}});
+ assert.equal((await move({url:'https://example.com/archive.bin'})).status,400,'Only fixed repository release assets are accepted');
+ assert.equal((await move()).status,500,'Damaged download prevents eviction');assert(values.has(coldKey));
+ assert.equal(sql.prepare('SELECT count(*) AS n FROM object_archives').get().n,0,'No location registered for an unverifiable copy');
+ damaged=false;
+ const usedBefore=sql.prepare('SELECT bytes FROM storage_usage').get().bytes;
+ assert.equal((await move()).status,200);assert(!values.has(coldKey));
+ assert.equal(sql.prepare('SELECT bytes FROM storage_usage').get().bytes,usedBefore-original.byteLength);
+ assert(sql.prepare('SELECT key FROM objects WHERE key=?').get(coldKey),'Logical object identity survives relocation');
+ assert.equal(await(await call('/v1/blob?key='+coldKey,{token:env.READ_TOKEN})).text(),'immutable old original','Existing blob route transparently restores originals');
+ assert.equal((await(await move()).json()).existing,true,'Retry neither deletes nor subtracts usage twice');
+ assert.equal(sql.prepare('SELECT bytes FROM storage_usage').get().bytes,usedBefore-original.byteLength);
+ const quotaBefore=(await(await call('/v1/status')).json()).kvWrites.used;
+ await upload('immutable old original','raw');assert.equal((await(await call('/v1/status')).json()).kvWrites.used,quotaBefore,'An archived object is reused without a new KV write');
+ damaged=true;assert.equal((await call('/v1/blob?key='+coldKey)).status,500,'An unavailable archive is an error, never fabricated data');damaged=false;
+ const cold=(await(await call('/v1/status')).json()).archive.cold;assert.equal(cold.count,1);assert.equal(cold.bytes,original.byteLength);
+ // Crash after verified registration but before accounting: read fallback and retry both work.
+ sql.prepare('UPDATE object_archives SET evicted_at=NULL WHERE key=?').run(coldKey);
+ sql.prepare('UPDATE storage_usage SET bytes=bytes+?,object_count=object_count+1').run(original.byteLength);
+ assert.equal(await(await call('/v1/blob?key='+coldKey)).text(),'immutable old original');
+ const day=new Date().toISOString().slice(0,10);sql.prepare('UPDATE delete_quotas SET deletes=500 WHERE day=?').run(day);
+ assert.equal((await move()).status,429,'Deletion budget is enforced independently of writes');
+ assert.equal(await(await call('/v1/blob?key='+coldKey)).text(),'immutable old original','A paused move retains its verified restore location');
+ sql.prepare('UPDATE delete_quotas SET deletes=0 WHERE day=?').run(day);assert.equal((await move()).status,200);
+ await call('/v1/lease',{method:'POST',data:{owner:'cold-test',action:'release'}});
+}finally{globalThis.fetch=fetchBefore;}
+
 sql.prepare('INSERT INTO objects VALUES (?,?,?)').run('budget',800000001,now);const data=new TextEncoder().encode('budget test'),hash=createHash('sha256').update(data).digest('hex');r=await call('/v1/blob?key=raw/'+hash+'.gz',{method:'PUT',data,headers:{'Content-Length':String(data.length),'X-Content-SHA256':hash}});assert.equal(r.status,507,'Storage budget stops new writes');sql.prepare('DELETE FROM objects WHERE key=?').run('budget');sql.prepare('UPDATE write_quotas SET writes=500 WHERE day=?').run(new Date().toISOString().slice(0,10));r=await call('/v1/blob?key=raw/'+hash+'.gz',{method:'PUT',data,headers:{'Content-Length':String(data.length),'X-Content-SHA256':hash}});assert.equal(r.status,429,'Daily write budget stops new immutable objects');
 // Exhaustion blocks new data, while reads and duplicate uploads remain usable.
 const exhausted=await(await call('/v1/status',{token:env.READ_TOKEN})).json();assert.equal(exhausted.kvWrites.used,500);assert.equal(exhausted.kvWrites.limit,500);assert.equal(exhausted.kvWrites.scope,'driftkollen');assert.equal(Date.parse(exhausted.kvWrites.resetAt)-Date.parse(exhausted.kvWrites.day+'T00:00:00Z'),86400000);

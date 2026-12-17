@@ -42,3 +42,7 @@ Kör `node scripts/check.mjs` för projektets tester och bygg-/artefaktkontroll.
 ## Separat insamling i användarens Cloudflare-konto
 
 Se [DRIFTPLAN.md](DRIFTPLAN.md) för aktiv D1/KV-arkitektur och begränsningar. GitHub Actions skriver till datatjänsten med en särskild skrivhemlighet. Sites har en separat läshemlighet. Rutinuppdateringar byter databasens utgåvepekare och kräver inte en ny Site-publicering. `/api/collection-status` redovisar senaste kontroll, senaste lyckade hämtning, täckning och arkivstorlek. Workers KV kan ha överföringsfördröjning; tidigare utgåva är reserv under tiden. Stora importer och XML-tolkning för bakgrundshämtningen körs i GitHub, medan Cloudflare-API:t gör begränsade metadataoperationer och binära läsningar.
+
+## Äldre original utanför KV
+
+Från 17 december 2026 kompletteras D1/KV med ett krypterat originalarkiv i GitHub Releases. Daglig arkivering frigör KV först efter autentiserad och kontrollsummerad återläsning. D1 behåller samma objektidentiteter och transparent återläsning. Se [COLD-ARCHIVE.md](COLD-ARCHIVE.md) för gränser, nyckelförvaring och återställning. Ingen R2- eller betalplan aktiveras.

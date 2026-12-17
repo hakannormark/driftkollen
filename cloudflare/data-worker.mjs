@@ -1,5 +1,6 @@
-// This API is machine-only. The existing private Site remains the user interface.
+// This API is machine-only. The public Site remains the user interface.
 import {DAILY_WRITE_LIMIT,WORK_CLASSES,readBudget,dispatchCollection} from './collection-policy.mjs';
+import {retrieve,reserveDelete,archiveCandidates,moveOriginal} from './cold-archive.mjs';
 const dataHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const json=(body,status=200)=>Response.json(body,{status,headers:dataHeaders});
 const same=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length||b.length<32)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;};
@@ -9,7 +10,11 @@ const stampOK=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))&&Date.parse
 const stampFutureOK=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))&&Date.parse(s)<=Date.now()+8*86400000;
 const idOK=s=>typeof s==='string'&&/^[a-zA-Z0-9_.:-]{1,120}$/.test(s);
 async function body(request){const text=await request.text();if(text.length>100000)throw Error('invalid_request');return JSON.parse(text);}
-async function object(env,key){const d=await env.ARCHIVE.getWithMetadata(key,{type:'stream'});return d.value?{body:d.value,size:d.metadata?.bytes}:null;}
+async function object(env,key){
+ const d=await env.ARCHIVE.getWithMetadata(key,{type:'stream'});if(d.value)return {body:d.value,size:d.metadata?.bytes};
+ const archived=await env.DB.prepare('SELECT url FROM object_archives WHERE key=?').bind(key).first();if(!archived)return null;
+ const bytes=await retrieve(env,key,archived.url);return {body:bytes,size:bytes.byteLength};
+}
 async function active(env){const row=await env.DB.prepare("SELECT value FROM state WHERE key='active'").first();if(!row?.value)return null;return env.DB.prepare('SELECT * FROM releases WHERE id=?').bind(row.value).first();}
 export default {async scheduled(event,env,ctx){ctx.waitUntil(dispatchCollection(env));},async fetch(request,env){
  const auth=request.headers.get('Authorization')?.replace(/^Bearer /,''),write=same(auth,env.WRITE_TOKEN),read=write||same(auth,env.READ_TOKEN);
@@ -17,6 +22,11 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(dispatchCollection(
  const u=new URL(request.url),path=u.pathname,method=request.method;
  if(!['GET','HEAD'].includes(method)&&!write)return json({error:'forbidden'},403);
  try{
+  if(path.startsWith('/v1/archive/')){
+   if(!write)return json({error:'forbidden'},403);
+   if(path==='/v1/archive/candidates'&&method==='GET')return json({objects:await archiveCandidates(env)});
+   if(path==='/v1/archive/move'&&method==='POST'){const result=await moveOriginal(env,await body(request));return json(result,result.status||200);}
+  }
   if(path==='/v1/scheduler/dispatch'&&method==='POST')return json(await dispatchCollection(env));
   if(path==='/v1/backfill'&&method==='POST'){
    const d=await body(request);if(typeof d.enabled!=='boolean')return json({error:'invalid_backfill'},400);
@@ -73,8 +83,10 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(dispatchCollection(
   if(path==='/v1/status'&&method==='GET'){
    const day=new Date().toISOString().slice(0,10);
    const [release,sources,runs,usage,quota,tasks,history,scheduler,backfill]=await Promise.all([active(env),env.DB.prepare('SELECT * FROM source_status ORDER BY source').all(),env.DB.prepare('SELECT * FROM runs ORDER BY started_at DESC LIMIT 12').all(),env.DB.prepare('SELECT object_count AS count,bytes FROM storage_usage WHERE id=1').first(),env.DB.prepare('SELECT writes FROM write_quotas WHERE day=?').bind(day).first(),env.DB.prepare("SELECT * FROM maintenance_tasks ORDER BY cycle DESC,kind LIMIT 16").all(),env.DB.prepare("SELECT month,json_extract(meta_json,'$.sourcesOK') AS sources_ok,json_extract(meta_json,'$.sourcesTotal') AS sources_total FROM history_months ORDER BY month").all(),env.DB.prepare("SELECT value FROM state WHERE key='scheduler:status'").first(),env.DB.prepare("SELECT value FROM state WHERE key='backfill:enabled'").first()]);
+   const cold=await env.DB.prepare('SELECT COUNT(*) AS count,COALESCE(SUM(o.bytes),0) AS bytes FROM object_archives a JOIN objects o ON o.key=a.key WHERE a.evicted_at IS NOT NULL').first();
+   const deletes=await env.DB.prepare('SELECT deletes FROM delete_quotas WHERE day=?').bind(day).first();
    const budget=await readBudget(env,'history'),target=(new Date().getUTCFullYear()-2020)*12+new Date().getUTCMonth()+1;
-   return json({active:release?JSON.parse(release.manifest_json):null,sources:sources.results,runs:runs.results,archive:usage,kvWrites:{day,used:quota?.writes||0,limit:DAILY_WRITE_LIMIT,resetAt:new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString(),scope:'driftkollen',historyAvailable:budget.available,reserved:budget.reserved,protectedWrites:budget.protectedWrites},maintenance:tasks.results,history:{months:history.results.length,target,missing:Math.max(0,target-history.results.length),autoBackfill:backfill?.value==='true',first:history.results[0]?.month||null,last:history.results.at(-1)?.month||null,partialMonths:history.results.filter(r=>r.sources_ok<r.sources_total).length},scheduler:scheduler?JSON.parse(scheduler.value):{status:env.GITHUB_DISPATCH_TOKEN?'waiting':'not_configured'}});
+   return json({active:release?JSON.parse(release.manifest_json):null,sources:sources.results,runs:runs.results,archive:{...usage,cold,limit:800000000,deleteLimit:500,deletes:deletes?.deletes||0},kvWrites:{day,used:quota?.writes||0,limit:DAILY_WRITE_LIMIT,resetAt:new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString(),scope:'driftkollen',historyAvailable:budget.available,reserved:budget.reserved,protectedWrites:budget.protectedWrites},maintenance:tasks.results,history:{months:history.results.length,target,missing:Math.max(0,target-history.results.length),autoBackfill:backfill?.value==='true',first:history.results[0]?.month||null,last:history.results.at(-1)?.month||null,partialMonths:history.results.filter(r=>r.sources_ok<r.sources_total).length},scheduler:scheduler?JSON.parse(scheduler.value):{status:env.GITHUB_DISPATCH_TOKEN?'waiting':'not_configured'}});
   }
   if(path==='/v1/manifest'&&method==='GET'){const release=await active(env);return release?json(JSON.parse(release.manifest_json)):json({error:'not_initialized'},404);}
   if(path==='/v1/live'&&['GET','POST'].includes(method)){
@@ -93,7 +105,7 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(dispatchCollection(
    // Only materialized convenience copies are pruned. Immutable reconstruction
    // parts, raw responses, manifests and revision indexes are never deleted.
    const rows=await env.DB.prepare("SELECT r.snapshot_key FROM releases r JOIN objects o ON r.snapshot_key=o.key WHERE json_extract(r.manifest_json,'$.partsKey') IS NOT NULL AND r.snapshot_key NOT IN (SELECT snapshot_key FROM releases ORDER BY created_at DESC LIMIT 7) AND r.id<>(SELECT value FROM state WHERE key='active') AND r.id<>COALESCE((SELECT previous_id FROM releases WHERE id=(SELECT value FROM state WHERE key='active')),'') ORDER BY r.created_at LIMIT 10").all();let removed=0;
-   for(const r of rows.results){if(!r.snapshot_key.startsWith('snapshots/'))continue;const exists=await env.DB.prepare('SELECT key FROM objects WHERE key=?').bind(r.snapshot_key).first();if(!exists)continue;await env.ARCHIVE.delete(r.snapshot_key);await env.DB.prepare('DELETE FROM objects WHERE key=?').bind(r.snapshot_key).run();removed++;}return json({removed});
+   for(const r of rows.results){if(!r.snapshot_key.startsWith('snapshots/'))continue;const exists=await env.DB.prepare('SELECT key FROM objects WHERE key=?').bind(r.snapshot_key).first();if(!exists)continue;if(!await reserveDelete(env))break;await env.ARCHIVE.delete(r.snapshot_key);await env.DB.prepare('DELETE FROM objects WHERE key=?').bind(r.snapshot_key).run();removed++;}return json({removed});
   }
   if(path==='/v1/snapshot'&&['GET','HEAD'].includes(method)){
    let release=await active(env);if(!release)return json({error:'not_initialized'},404);let blob=await object(env,release.snapshot_key);if(!blob&&release.previous_id){release=await env.DB.prepare('SELECT * FROM releases WHERE id=?').bind(release.previous_id).first();if(release)blob=await object(env,release.snapshot_key);}if(!blob)return json({error:'snapshot_not_yet_visible'},503);
