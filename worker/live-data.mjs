@@ -2,6 +2,8 @@ import {LIVE_AREA_CONFIG,LIVE_CONNECTIONS} from '../web/live-zones.mjs';
 import {estimateSolar,solarWeatherUrl} from './solar-model.mjs';
 import {persistentLive} from './data-service.mjs';
 // Fixed upstream endpoints only. Credentials and raw upstream errors never leave this module.
+export const OPERATOR_PAGE='https://group.vattenfall.com/se/var-verksamhet/vara-energislag/karnkraft/aktuell-karnkraftsproduktion';
+export const OPERATOR_REACTORS=['FORSMARK-1','FORSMARK-2','FORSMARK-3','RINGHALS-3','RINGHALS-4','OSKARSHAMN-3'];
 const LIVE_COUNTRY='10YSE-1--------K';
 const LIVE_ZONES=Object.fromEntries(Object.entries(LIVE_AREA_CONFIG).map(([area,c])=>[area,c.id]));
 const LIVE_FUELS={B01:'Biomassa',B04:'Gas',B05:'Kol',B06:'Olja',B09:'Geotermi',B10:'Pumpkraft',B11:'Strömkraft',B12:'Magasinsvattenkraft',B14:'Kärnkraft',B15:'Annan förnybar',B16:'Solkraft',B17:'Avfall',B18:'Vindkraft till havs',B19:'Vindkraft på land',B20:'Övrigt'};
@@ -91,7 +93,7 @@ export function normalizeBackupPrices(rows){
 }
 export function parseVattenfallProduction(html){
  const allowed={F1:'FORSMARK-1',F2:'FORSMARK-2',F3:'FORSMARK-3',R3:'RINGHALS-3',R4:'RINGHALS-4'},units=[];
- for(const m of html.matchAll(/<script[^>]*data-json-data[^>]*>([\s\S]*?)<\/script>/gi)){const d=JSON.parse(m[1]);if(!['Forsmark','Ringhals'].includes(d.powerPlant))continue;const time=Date.parse(d.timestamp)/1000;if(!Number.isFinite(time))throw Error('operator_time_missing');for(const r of d.blockProductionDataList||[]){if(!allowed[r.name]||r.unit!=='MW'||!Number.isFinite(r.production)||r.production<0||r.production>2000)throw Error('operator_value_invalid');units.push({reactor:allowed[r.name],mw:r.production,time,source:'Vattenfall',url:'https://group.vattenfall.com/se/var-verksamhet/vara-energislag/karnkraft/aktuell-karnkraftsproduktion'})}}
+ for(const m of html.matchAll(/<script[^>]*data-json-data[^>]*>([\s\S]*?)<\/script>/gi)){const d=JSON.parse(m[1]);if(!['Forsmark','Ringhals'].includes(d.powerPlant))continue;const time=Date.parse(d.timestamp)/1000;if(!Number.isFinite(time))throw Error('operator_time_missing');for(const r of d.blockProductionDataList||[]){if(!allowed[r.name]||r.unit!=='MW'||!Number.isFinite(r.production)||r.production<0||r.production>2000)throw Error('operator_value_invalid');units.push({reactor:allowed[r.name],mw:r.production,time,source:'Vattenfall',url:OPERATOR_PAGE})}}
  if(units.length!==5||new Set(units.map(u=>u.reactor)).size!==5)throw Error('operator_series_incomplete');return units;
 }
 export function swedishSourceStamp(local){
@@ -99,12 +101,34 @@ export function swedishSourceStamp(local){
  const utc=Date.parse(local+'Z')/1000,format=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}),matches=[utc-3600,utc-7200].filter(t=>format.format(new Date(t*1000)).replace(' ','T')===local.slice(0,19));return matches.length===1?matches[0]:null;
 }
 export function parseOkgProduction(d){if(!Number.isFinite(d.value)||d.value<0||d.value>2000||typeof d.valueDate!=='string')throw Error('operator_value_invalid');return {reactor:'OSKARSHAMN-3',mw:d.value,time:swedishSourceStamp(d.valueDate),source:'OKG',url:'https://okg.se/var-verksamhet/kontrollrummet/'};}
+const validOperatorUnit=u=>OPERATOR_REACTORS.includes(u?.reactor)&&Number.isFinite(u.mw)&&u.mw>=0&&u.mw<=2000;
+const verifiedOperatorTime=(u,now)=>Number.isFinite(u?.time)&&u.time<=now+300;
+export function operatorCoverage(d,now){return d?.units?.filter(u=>validOperatorUnit(u)&&verifiedOperatorTime(u,now)&&now-u.time<=1800&&!u.retained).length||0;}
+export function mergeOperatorReadings(previous,incoming,{now=Date.now()/1000}={}){
+ const old=new Map((previous?.units||[]).filter(u=>validOperatorUnit(u)&&(!Number.isFinite(u.time)||verifiedOperatorTime(u,now))).map(u=>[u.reactor,u]));
+ const errors=[...(incoming?.errors||[])],fresh=new Map(),duplicates=new Set();
+ for(const unit of incoming?.units||[]){
+  if(!validOperatorUnit(unit)||Number.isFinite(unit.time)&&!verifiedOperatorTime(unit,now)){errors.push('operator_reading_invalid');continue;}
+  if(fresh.has(unit.reactor)||duplicates.has(unit.reactor)){fresh.delete(unit.reactor);duplicates.add(unit.reactor);errors.push('operator_duplicate_reading');continue;}
+  fresh.set(unit.reactor,unit);
+ }
+ const units=OPERATOR_REACTORS.flatMap(id=>{
+  const candidate=fresh.get(id),before=old.get(id),knownBefore=verifiedOperatorTime(before,now),knownNew=verifiedOperatorTime(candidate,now);
+  if(candidate&&(!before||knownNew&&(!knownBefore||candidate.time>=before.time)||!knownBefore&&!knownNew))return [{...candidate,retained:!!candidate.retained}];
+  if(before){if(knownNew&&knownBefore&&candidate.time<before.time){errors.push('operator_older_reading');return [{...before}];}return [{...before,retained:true}];}return [];
+ });
+ if(units.some(u=>u.retained))errors.push('operator_readings_retained');
+ if(units.some(u=>!verifiedOperatorTime(u,now)))errors.push('operator_time_missing');
+ if(units.some(u=>verifiedOperatorTime(u,now)&&now-u.time>1800))errors.push('operator_readings_stale');
+ if(units.length<OPERATOR_REACTORS.length)errors.push('operator_series_incomplete');
+ return {...incoming,units,errors:[...new Set(errors)],status:!units.length?'unavailable':errors.length?'partial':'ok'};
+}
 // Workers rejects redirect:'error' before sending a request. Manual mode keeps
 // credentials on the fixed original host; every 3xx is rejected below.
 async function liveRead(url,format='json',timeoutMs=25000){
- const r=await fetch(url,{headers:{Accept:format==='xml'?'application/xml':'application/json'},redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});
+ const r=await fetch(url,{headers:{Accept:format==='xml'?'application/xml':format==='html'?'text/html':'application/json',...(format==='html'?{'User-Agent':'Driftkollen/1.0 (+https://github.com/hakannormark/driftkollen)'}:{})},redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});
  if(!r.ok)throw Error(r.status===401||r.status===403?'source_access_denied':r.status===429?'source_rate_limit':'source_unavailable');
- const body=await r.text();if(body.length>2000000)throw Error('response_too_large');return format==='xml'?body:JSON.parse(body);
+ const body=await r.text();if(body.length>2000000)throw Error('response_too_large');return format==='json'?JSON.parse(body):body;
 }
 async function liveMapLimit(items,limit,fn){const results=Array(items.length);let cursor=0;await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{while(cursor<items.length){const i=cursor++;results[i]=await fn(items[i]);}}));return results;}
 const liveDate=d=>new Date(d*1000).toISOString().slice(0,10),liveApiDate=d=>new Date(d*1000).toISOString().slice(0,16).replace(/[-T:]/g,'');
@@ -113,7 +137,7 @@ async function liveEntsoe(params,env,start,end,timeoutMs=25000){
  const url=new URL('https://web-api.tp.entsoe.eu/api');for(const [k,v]of Object.entries({...params,periodStart:liveApiDate(start),periodEnd:liveApiDate(end),securityToken:env.ENTSOE_TOKEN}))url.searchParams.set(k,v);
  return parseLiveXml(await liveRead(url,'xml',timeoutMs),{kind:params.documentType==='A44'?'price':'power'});
 }
-export async function fetchLivePart(kind,env,{now=Date.now()/1000,baseline='2026-11-02T00:00:00Z',area='all'}={}){
+export async function fetchLivePart(kind,env,{now=Date.now()/1000,baseline='2026-11-02T00:00:00Z',area='all',operatorReader=liveRead}={}){
  const fetchedAt=now,today=Math.floor(now/86400)*86400,from=Math.floor((now-24*3600)/900)*900,to=Math.floor(now/900)*900;
  if(env?.DRIFT_READ_TOKEN){const stored=await persistentLive(kind,['system','flows'].includes(kind)?area:'all',env),ttl={system:300,flows:900,prices:900,solar:1800,operators:60}[kind];if(stored?.fetchedAt&&ttl&&now-stored.fetchedAt<ttl)return {...stored,persisted:true};}
  if(kind==='solar')return estimateSolar(await liveRead(solarWeatherUrl()),{now});
@@ -133,7 +157,7 @@ export async function fetchLivePart(kind,env,{now=Date.now()/1000,baseline='2026
   const d=await liveRead(url);if(!d.success||!Array.isArray(d.result?.records))throw Error('flows_unavailable');const normalized=normalizeLiveFlows(d.result.records,now);return {fetchedAt,area,...(area==='all'?normalized:selectSwedishFlows(normalized,area)),source:'Svenska kraftnät · uppmätta fysiska flöden per marknadstidsenhet'};
  }
  if(kind==='operators'){
-  const results=await Promise.allSettled([liveRead('https://group.vattenfall.com/se/var-verksamhet/vara-energislag/karnkraft/aktuell-karnkraftsproduktion','xml').then(parseVattenfallProduction),liveRead('https://okg.se/.netlify/functions/getReactorOutput').then(d=>[parseOkgProduction(d)])]);
+  const results=await Promise.allSettled([operatorReader(OPERATOR_PAGE,'html').then(parseVattenfallProduction),liveRead('https://okg.se/.netlify/functions/getReactorOutput').then(d=>[parseOkgProduction(d)])]);
   return {fetchedAt,units:results.flatMap(r=>r.status==='fulfilled'?r.value:[]),errors:results.flatMap((r,i)=>r.status==='rejected'?[i?'OKG':'Vattenfall']:[]),source:'Vattenfall och OKG · operatörernas effektvisare, MW. Nettoberäkning är inte verifierad.'};
  }
  if(kind==='frequency')return {fetchedAt,...normalizeLiveFrequency(await liveRead('https://driftsdata.statnett.no/restapi/Frequency/ByMinute?From='+liveDate(now)),now),source:'Statnett · nordisk nätfrekvens, minutvärden'};
@@ -153,7 +177,7 @@ export function livePartScore(kind,d,now){
  if(kind==='system')return d?.rows?.findLast(r=>r.total!==null&&r.load!==null)?.end||0;
  if(kind==='prices')return d?.areas?.filter(a=>a.points.some(p=>p.start<=now&&p.end>now)).length||0;
  if(kind==='flows')return d?.complete?d.time:0;
- if(kind==='operators')return d?.units?.length||0;
+ if(kind==='operators')return operatorCoverage(d,now);
  return 0;
 }
 export async function liveEndpoint(kind,env,request,ctx,baseline,initial={}){
@@ -181,10 +205,17 @@ export async function liveEndpoint(kind,env,request,ctx,baseline,initial={}){
    old={...collected,persisted:true};liveMemory.set(cacheId,old);
   }
  }
+ if(kind==='operators'&&(!old||now-old.fetchedAt>=ttls.operators)){
+  const collected=await persistentLive('operators','all',env);
+  if(collected?.units?.some(u=>!old?.units?.some(p=>p.reactor===u.reactor)||Number.isFinite(u.time)&&u.time>(old?.units?.find(p=>p.reactor===u.reactor)?.time??-Infinity))){
+   old={...mergeOperatorReadings(old,collected,{now}),fetchedAt:Math.max(old?.fetchedAt||0,collected.fetchedAt||0),persisted:true};liveMemory.set(cacheId,old);
+  }
+ }
  if(old&&now-old.fetchedAt<ttls[kind]&&(kind!=='prices'||old.windowEnd>=Math.floor(now/86400)*86400+2*86400))return Response.json({...old,checkedAt:now},{headers});
  const fail=e=>{const body=old?{...old,checkedAt:now,refreshError:'source_unavailable'}:{fetchedAt:null,checkedAt:now,status:'unavailable',error:['entsoe_not_configured','frequency_timeline_unverified','source_access_denied','source_rate_limit'].includes(e.message)?e.message:'source_unavailable'};liveFailures.set(cacheId,{at:now,body});return body};
  if(!livePending.has(cacheId))livePending.set(cacheId,fetchLivePart(kind,env,{baseline,area}).then(async d=>{
-  if(old&&livePartScore(kind,old,now)>livePartScore(kind,d,now)){const body={...old,refreshError:'partial_source_response'};liveFailures.set(cacheId,{at:now,body});return body}
+  if(kind==='operators')d=mergeOperatorReadings(old,d,{now});
+  if(kind!=='operators'&&old&&livePartScore(kind,old,now)>livePartScore(kind,d,now)){const body={...old,refreshError:'partial_source_response'};liveFailures.set(cacheId,{at:now,body});return body}
   liveMemory.set(cacheId,d);if(cache&&typeof ctx?.waitUntil==='function')ctx.waitUntil(cache.put(key,Response.json(d,{headers:{'Cache-Control':'max-age=86400'}})));return d;
  }).catch(fail).finally(()=>livePending.delete(cacheId)));
  const pending=livePending.get(cacheId);
