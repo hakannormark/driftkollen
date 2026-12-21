@@ -47,7 +47,7 @@ def http(url,*,data=None,method=None,headers=None,limit=25000000):
                 try:reason=json.loads(e.read(2048)).get('error')
                 except (ValueError,OSError):reason=None
                 if reason in ('priority_budget_reserved','daily_write_budget_reached','archive_budget_reached'):raise SafeError('budget_deferred') from None
-            if e.code in (429,500,502,503,504) and attempt<2:time.sleep(2**(attempt+1));continue
+            if e.code in (429,500,502,503,504,599) and attempt<2:time.sleep(2**(attempt+1));continue
             raise SafeError('http_'+str(e.code)) from None
         except (urllib.error.URLError,TimeoutError,HTTPException,OSError):
             if attempt==2:raise SafeError('network_unavailable') from None

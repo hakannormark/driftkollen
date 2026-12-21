@@ -2,8 +2,10 @@ import gzip
 import json
 import os
 import unittest
-from unittest.mock import Mock,patch
-from collect import Backend,collect_production,SafeError
+from unittest.mock import Mock,MagicMock,patch
+import io
+import urllib.error
+from collect import Backend,collect_production,SafeError,http
 
 
 class BackendReuseTests(unittest.TestCase):
@@ -33,6 +35,33 @@ class BackendReuseTests(unittest.TestCase):
             with self.assertRaisesRegex(SafeError,'entsoe_token_missing'):
                 collect_production(b,{'production':[]},month='2015-01')
         b.archive.assert_not_called()
+
+
+class HttpRetryTests(unittest.TestCase):
+    def failure(self,status,body=b'upstream response with private details'):
+        return urllib.error.HTTPError('https://source.test/?securityToken=private-token',status,'private message',{},io.BytesIO(body))
+
+    def test_gateway_599_retries_the_request_and_recovers(self):
+        response=MagicMock();response.__enter__.return_value.read.return_value=b'verified payload'
+        opener=Mock();opener.open.side_effect=[self.failure(599),response]
+        with patch('collect.urllib.request.build_opener',return_value=opener),patch('collect.time.sleep') as sleep:
+            self.assertEqual(http('https://source.test/'),b'verified payload')
+        self.assertEqual(opener.open.call_count,2);sleep.assert_called_once_with(2)
+
+    def test_repeated_599_is_bounded_and_keeps_safe_error(self):
+        opener=Mock();opener.open.side_effect=[self.failure(599) for _ in range(3)]
+        with patch('collect.urllib.request.build_opener',return_value=opener),patch('collect.time.sleep') as sleep:
+            with self.assertRaises(SafeError) as failed:http('https://source.test/')
+        self.assertEqual(str(failed.exception),'http_599');self.assertEqual(opener.open.call_count,3)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list],[2,4])
+
+    def test_auth_failure_and_internal_budget_pause_are_not_retried(self):
+        for status,payload,expected in [(401,b'private error','http_401'),(429,b'{"error":"priority_budget_reserved"}','budget_deferred'),(507,b'{"error":"archive_budget_reached"}','budget_deferred')]:
+            with self.subTest(status=status):
+                opener=Mock();opener.open.side_effect=self.failure(status,payload)
+                with patch('collect.urllib.request.build_opener',return_value=opener),patch('collect.time.sleep') as sleep:
+                    with self.assertRaisesRegex(SafeError,expected):http('https://source.test/')
+                self.assertEqual(opener.open.call_count,1);sleep.assert_not_called()
 
 
 if __name__=='__main__':unittest.main()
