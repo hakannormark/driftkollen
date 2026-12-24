@@ -79,4 +79,21 @@ class CollectionCoordinatorTests(unittest.TestCase):
         self.assertEqual(saved['detail']['reason'],'source_or_budget_deferred')
 
 
+    def test_manual_production_recovery_bypasses_cooldown_but_keeps_budget_and_lease(self):
+        b=Mock();b.post.return_value={'acquired':True};b.get.return_value={}
+        r=Runner(b);r.budget=Mock(return_value=True);r.execute=Mock(return_value=0)
+        with patch('run_collection.production_decision',return_value='retry_cooldown'):
+            self.assertEqual(r.run('production'),0);r.execute.assert_not_called()
+            self.assertEqual(r.run('production',force_production=True),0)
+        r.execute.assert_called_once_with(['collect.py','production'],'production');r.budget.assert_called_once_with('production',150)
+        self.assertEqual(b.post.call_args.args[1]['action'],'release')
+        r.execute.reset_mock();r.budget.return_value=False
+        with patch('run_collection.production_decision',return_value='retry_cooldown'):
+            self.assertEqual(r.run('production',force_production=True),0)
+        r.execute.assert_not_called()
+        b.post.return_value={'acquired':False};r.budget.reset_mock()
+        self.assertEqual(r.run('production',force_production=True),0);r.budget.assert_not_called()
+        with self.assertRaisesRegex(ValueError,'force_requires_production'):r.run('hourly',force_production=True)
+
+
 if __name__=='__main__':unittest.main()

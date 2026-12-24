@@ -8,6 +8,11 @@ on:
         default: hourly
         type: choice
         options: [hourly, daily, umm, production, maintenance, audit, live, history, verify-backup]
+      force_production:
+        description: Run manual production recovery despite cooldown (budget checks remain)
+        required: false
+        default: false
+        type: boolean
       max_months:
         description: Maximum history months in this bounded run
         required: false
@@ -47,10 +52,15 @@ jobs:
         env:
           COLLECTION_KIND: ${{ inputs.kind || (github.event.schedule == '43 3 * * *' && 'daily' || 'hourly') }}
           HISTORY_MONTHS: ${{ inputs.max_months || '3' }}
+          FORCE_PRODUCTION: ${{ inputs.kind == 'production' && inputs.force_production && 'true' || 'false' }}
           COLLECTION_MINUTES: ${{ inputs.work_minutes || '16' }}
         run: |
           if [ "$COLLECTION_KIND" = verify-backup ]; then
             python3 scripts/collect.py verify-backup
           else
-            python3 scripts/run_collection.py "$COLLECTION_KIND" --max-months "$HISTORY_MONTHS" --minutes "$COLLECTION_MINUTES"
+            EXTRA_ARGS=()
+            if [ "$FORCE_PRODUCTION" = true ]; then
+              EXTRA_ARGS+=(--force-production)
+            fi
+            python3 scripts/run_collection.py "$COLLECTION_KIND" --max-months "$HISTORY_MONTHS" --minutes "$COLLECTION_MINUTES" "${EXTRA_ARGS[@]}"
           fi

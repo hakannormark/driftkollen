@@ -70,9 +70,11 @@ class Runner:
             return False
         return True
 
-    def daily(self):
+    def daily(self,force=False):
         now=dt.datetime.now(UTC);s=self.backend.get('/v1/status')
-        if production_decision(s,now)!='due':return
+        decision=production_decision(s,now)
+        if not force and decision!='due':return
+        if force:print(json.dumps({'manualProductionRecovery':True,'previousDecision':decision}),flush=True)
         if not self.budget('production',150):return
         result=self.execute(['collect.py','production'],'production')
         if result not in (0,75):self.failed=True
@@ -118,7 +120,8 @@ class Runner:
             after=self.backend.get('/v1/history-index')
             if before==after:break
 
-    def run(self,kind,max_months=3):
+    def run(self,kind,max_months=3,force_production=False):
+        if force_production and kind!='production':raise ValueError('force_requires_production')
         if not self.lease():print('Another collector is running; this trigger is safely skipped.',flush=True);return 0
         try:
             if kind in ('hourly','live'):
@@ -137,7 +140,9 @@ class Runner:
             if kind in ('hourly','umm'):
                 if self.budget('umm',16):
                     if self.execute(['collect.py','umm'],'umm') not in (0,75):self.failed=True
-            if kind in ('hourly','daily','production'):self.daily()
+            if kind in ('hourly','daily','production'):
+                if force_production:self.daily(force=True)
+                else:self.daily()
             if kind in ('hourly','daily','maintenance','audit'):self.maintenance(6 if kind in ('maintenance','audit') else 2)
             if kind in ('hourly','daily','history'):self.history(max_months)
             return 1 if self.failed else 0
@@ -145,8 +150,9 @@ class Runner:
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('kind',choices=['hourly','daily','umm','production','live','maintenance','audit','history']);p.add_argument('--max-months',type=int,default=3);p.add_argument('--minutes',type=int,default=16);args=p.parse_args()
-    try:return Runner(Backend(),minutes=args.minutes).run(args.kind,max_months=args.max_months)
+    p=argparse.ArgumentParser();p.add_argument('kind',choices=['hourly','daily','umm','production','live','maintenance','audit','history']);p.add_argument('--max-months',type=int,default=3);p.add_argument('--minutes',type=int,default=16);p.add_argument('--force-production',action='store_true');args=p.parse_args()
+    if args.force_production and args.kind!='production':p.error('--force-production requires kind production')
+    try:return Runner(Backend(),minutes=args.minutes).run(args.kind,max_months=args.max_months,force_production=args.force_production)
     except SafeError as e:
         print('Collection coordinator failed: '+str(e),file=sys.stderr);return 1
 

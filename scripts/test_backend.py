@@ -5,7 +5,11 @@ import unittest
 from unittest.mock import Mock,MagicMock,patch
 import io
 import urllib.error
-from collect import Backend,collect_production,SafeError,http
+import datetime as dt
+import threading
+import collections
+import contextlib
+from collect import Backend,collect_production,SafeError,http,fetch_entsoe_days
 
 
 class BackendReuseTests(unittest.TestCase):
@@ -62,6 +66,48 @@ class HttpRetryTests(unittest.TestCase):
                 with patch('collect.urllib.request.build_opener',return_value=opener),patch('collect.time.sleep') as sleep:
                     with self.assertRaisesRegex(SafeError,expected):http('https://source.test/')
                 self.assertEqual(opener.open.call_count,1);sleep.assert_not_called()
+
+
+class EntsoeDayRecoveryTests(unittest.TestCase):
+    def days(self):return [dt.date(2026,12,1)+dt.timedelta(days=i) for i in range(6)]
+
+    def test_only_failed_days_are_retried_after_other_days_complete(self):
+        days=self.days();calls=collections.Counter();lock=threading.Lock();seen_before_retry=[]
+        def fetch(day):
+            with lock:calls[day]+=1;attempt=calls[day]
+            if day in (days[1],days[4]) and attempt==1:raise SafeError('http_599')
+            if attempt==2:seen_before_retry.append(set(calls))
+            return day,b'original',{'status':'data'}
+        output=io.StringIO()
+        with patch('collect.time.sleep') as sleep,contextlib.redirect_stdout(output):result=list(fetch_entsoe_days(days,fetch))
+        self.assertCountEqual([row[0] for row in result],days)
+        self.assertEqual([calls[d] for d in days],[1,2,1,1,2,1]);sleep.assert_called_once_with(15)
+        self.assertTrue(all(seen==set(days) for seen in seen_before_retry))
+        self.assertIn('2026-12-02',output.getvalue());self.assertNotIn('securityToken',output.getvalue())
+
+    def test_persistent_failure_cannot_finish_an_incomplete_dataset(self):
+        day=self.days()[0];fetch=Mock(side_effect=SafeError('http_599'));build=Mock()
+        with patch('collect.time.sleep'),contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(SafeError,'http_599'):
+                rows=list(fetch_entsoe_days([day],fetch));build(rows)
+        self.assertEqual(fetch.call_count,2);build.assert_not_called()
+
+    def test_permanent_auth_error_does_not_enter_recovery_pass(self):
+        fetch=Mock(side_effect=SafeError('http_401'))
+        with patch('collect.time.sleep') as sleep:
+            with self.assertRaisesRegex(SafeError,'http_401'):list(fetch_entsoe_days(self.days()[:1],fetch))
+        self.assertEqual(fetch.call_count,1);sleep.assert_not_called()
+
+    def test_first_pass_has_at_most_two_concurrent_requests(self):
+        lock=threading.Lock();active=0;peak=0
+        def fetch(day):
+            nonlocal active,peak
+            with lock:active+=1;peak=max(peak,active)
+            threading.Event().wait(.02)
+            with lock:active-=1
+            return day,b'original',{'status':'data'}
+        self.assertEqual(len(list(fetch_entsoe_days(self.days(),fetch))),6)
+        self.assertEqual(peak,2)
 
 
 if __name__=='__main__':unittest.main()

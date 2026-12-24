@@ -137,6 +137,38 @@ def collect_umm(backend,snapshot,*,audit=False):
     if not records:raise SafeError('umm_empty_response')
     return merge_umm(snapshot,list(records.values()))
 
+def fetch_entsoe_days(days,fetch_day):
+    """Keep successful days and recover only transient failures after a quiet pause.
+
+    No incomplete dataset is published: the caller builds/merges only after this
+    iterator finishes. URLs, credentials and response bodies never enter logs.
+    """
+    transient={'network_unavailable','http_429','http_500','http_502','http_503','http_504','http_599'}
+    failed=[]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        futures={pool.submit(fetch_day,day):day for day in days}
+        try:
+            for future in concurrent.futures.as_completed(futures):
+                day=futures[future]
+                try:result=future.result()
+                except SafeError as error:
+                    if str(error) not in transient:raise
+                    failed.append(day)
+                    print(json.dumps({'A73Day':day.isoformat(),'status':'retry_pending','reason':str(error)}),flush=True)
+                else:yield result
+        finally:
+            for future in futures:future.cancel()
+    if failed:
+        print(json.dumps({'A73RecoveryDays':len(failed),'pauseSeconds':15,'concurrency':1}),flush=True)
+        time.sleep(15)
+        for day in sorted(failed):
+            try:result=fetch_day(day)
+            except SafeError as error:
+                if str(error) in transient:
+                    print(json.dumps({'A73Day':day.isoformat(),'status':'failed','reason':str(error)}),flush=True)
+                raise
+            else:yield result
+
 def collect_production(backend,snapshot,*,audit=False,month=None):
     today=dt.datetime.now(SE).date();start=today-dt.timedelta(days=33)
     # Weekly runs additionally revisit one older month, rotated across the archive.
@@ -167,20 +199,18 @@ def collect_production(backend,snapshot,*,audit=False,month=None):
                 request_lock=threading.Lock();next_request=[0.0]
                 def fetch_day(day):
                     with request_lock:
-                        wait=max(0.0,next_request[0]-time.monotonic());next_request[0]=max(time.monotonic(),next_request[0])+.25
+                        wait=max(0.0,next_request[0]-time.monotonic());next_request[0]=max(time.monotonic(),next_request[0])+.5
                     time.sleep(wait)
                     a=dt.datetime.combine(day,dt.time(),UTC);b=a+dt.timedelta(days=1)
                     args={'documentType':'A73','processType':'A16','in_Domain':'10YSE-1--------K','periodStart':a.strftime('%Y%m%d%H%M'),'periodEnd':b.strftime('%Y%m%d%H%M'),'securityToken':token}
                     payload=upstream('https://web-api.tp.entsoe.eu/api',args,token=token);parsed=entsoe.normalize(payload,a.timestamp(),b.timestamp())
                     if parsed['status'] not in ('data','no_data'):raise SafeError('entsoe_rejected')
                     return day,payload,parsed
-                with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-                    futures=[pool.submit(fetch_day,day) for day in days]
-                    for i,future in enumerate(concurrent.futures.as_completed(futures),1):
-                        day,payload,parsed=future.result();semantic=fingerprint(parsed)
-                        if backend.source_hashes.get(str(day))!=semantic:backend.archive(payload,suffix='xml.gz')
-                        backend.source_hashes[str(day)]=semantic;(cache/(str(day)+'.json')).write_bytes(encoded(parsed))
-                        if i%10==0 or i==len(days):print('A73 UTC days checked:',i,'/',len(days),flush=True)
+                for i,(day,payload,parsed) in enumerate(fetch_entsoe_days(days,fetch_day),1):
+                    semantic=fingerprint(parsed)
+                    if backend.source_hashes.get(str(day))!=semantic:backend.archive(payload,suffix='xml.gz')
+                    backend.source_hashes[str(day)]=semantic;(cache/(str(day)+'.json')).write_bytes(encoded(parsed))
+                    if i%10==0 or i==len(days):print('A73 UTC days checked:',i,'/',len(days),flush=True)
                 entsoe.build_dataset(days)
                 recent=json.loads((root/'data/unit-production.json').read_bytes())
                 result['unitProduction']=merge_units(result['unitProduction'],recent,begin+dt.timedelta(days=1),end)
