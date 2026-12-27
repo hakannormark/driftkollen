@@ -24,4 +24,12 @@ const data=JSON.parse(fs.readFileSync(new URL('../data/snapshot.json',import.met
 test('Importen har inga duplicerade messageId/versioner',()=>{const ids=new Set();for(const t of data.threads)for(const v of t.versions){let id=t.id+'|'+v.v;assert(!ids.has(id));ids.add(id)}assert.equal(ids.size,data.meta.versionCount)});
 test('Snapshotstatistik, täckning och nämnare stämmer med datasetet',()=>{assert.equal(data.threads.length,data.meta.threadCount);assert.equal(data.threads.filter(t=>!t.complete).length,data.meta.incompleteChains);assert(data.production.length>1500);assert(data.reactors.filter(r=>r.statusCode==='1O'&&r.lifetimeFactor).length===6);assert(data.production.every(p=>p.date<data.meta.generatedAt.slice(0,10)))});
 test('Andelarna summerar till samtliga jämförbara kedjor, även för full historik',()=>{let s=summarize(events,{now:Date.parse(data.meta.generatedAt)/1000});assert.equal(s.eligible,s.onTime+s.extended+s.earlier);assert(s.eligible>5000);assert(s.late<=s.changes)});
+test('Granskad sekundavrundning av ogiltiga historiska perioder ändrar inte analyserna',()=>{
+ const corrected=structuredClone(data),review=JSON.parse(fs.readFileSync(new URL('../data/umm-reviewed-anomalies.json',import.meta.url),'utf8')).issues[0];
+ const chain=corrected.threads.find(t=>t.id===review.messageId);
+ for(const version of chain.versions)if(review.versions.some(r=>r.version===version.v))version.units[0].periods[0][1]=1390815600;
+ assert.deepEqual(makeEvents(corrected),events);
+ assert.equal(Date.parse(review.eventStartUTC)/1000,1390817700);
+ assert.deepEqual(review.observedEventStopsUTC.map(t=>Date.parse(t)/1000),[1390815637,1390815600]);
+});
 console.log(`${checks} kontroller godkända. ${events.length} anläggningskedjor analyserade.`);

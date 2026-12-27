@@ -5,6 +5,8 @@ import datetime as dt
 import hashlib
 import json
 import math
+from functools import lru_cache
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 UTC = dt.timezone.utc
@@ -111,6 +113,14 @@ def update_meta(snapshot):
         'versionCount':sum(len(t['versions']) for t in ts),'incompleteChains':sum(not t['complete'] for t in ts),
         'productionFirst':ps[0]['date'],'productionLast':ps[-1]['date'],'productionDays':len(ps)})
 
+@lru_cache(maxsize=1)
+def reviewed_invalid_umm_versions():
+    # Exact, manually reviewed source payloads only. Invalid periods remain
+    # invalid and are excluded by the existing analytical time filters.
+    review=json.loads((Path(__file__).resolve().parents[1]/'data/umm-reviewed-anomalies.json').read_text())
+    if review.get('format')!=1:raise ValueError('invalid_umm_review_format')
+    return {(issue['messageId'],version['version']):set(version['contentHashes']) for issue in review['issues'] for version in issue['versions']}
+
 def validate(snapshot, previous=None):
     if not snapshot.get('threads') or not snapshot.get('production') or not snapshot.get('reactors') or not snapshot.get('unitProduction',{}).get('units'):raise ValueError('empty_dataset')
     ids=[t['id'] for t in snapshot['threads']]
@@ -124,7 +134,9 @@ def validate(snapshot, previous=None):
             for u in v['units']:
                 for p in u['periods']:
                     if not all(isinstance(s,(int,float)) and math.isfinite(s) for s in p[:2]):raise ValueError('invalid_umm_period')
-                    if p[1]<=p[0] and old_versions.get((t['id'],v['v']))!=fingerprint(v):raise ValueError('invalid_umm_period')
+                    if p[1]<=p[0]:
+                        key=(t['id'],v['v']);digest=fingerprint(v)
+                        if old_versions.get(key)!=digest and digest not in reviewed_invalid_umm_versions().get(key,set()):raise ValueError('invalid_umm_period')
     if previous:
         old={t['id']:{v['v'] for v in t['versions']} for t in previous['threads']}
         current={t['id']:{v['v'] for v in t['versions']} for t in snapshot['threads']}

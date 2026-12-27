@@ -1,5 +1,5 @@
 import copy,datetime as dt,json,pathlib,unittest
-from collector import merge_umm,merge_esett,merge_units,validate,fingerprint,UTC,esett_time
+from collector import merge_umm,merge_esett,merge_units,validate,fingerprint,UTC,esett_time,reviewed_invalid_umm_versions
 
 class CollectorTests(unittest.TestCase):
     def setUp(self):
@@ -47,5 +47,34 @@ class CollectorTests(unittest.TestCase):
         merged=merge_units(old,fresh,dt.date(2026,11,1),dt.date(2026,11,1))
         self.assertEqual(merged['meta']['productionUnitAliases'],{'source':'plant'})
         self.assertEqual(old['meta'],{},'The previous release remains unchanged')
+
+
+    def test_reviewed_2014_source_rounding_preserves_invalid_times_without_broad_bypass(self):
+        root=pathlib.Path(__file__).resolve().parents[1]
+        baseline=json.loads((root/'data/snapshot.json').read_text());baseline['unitProduction']=json.loads((root/'data/unit-production.json').read_text())
+        mid='6e23b583-d88c-4c62-a60b-0c41b530d0f6';rounded=copy.deepcopy(baseline)
+        chain=next(t for t in rounded['threads'] if t['id']==mid)
+        for version in chain['versions']:
+            if version['v'] in (1,2):
+                self.assertEqual(version['units'][0]['periods'],[[1390817700,1390815637,473,0]])
+                version['units'][0]['periods'][0][1]=1390815600
+                self.assertIn(fingerprint(version),reviewed_invalid_umm_versions()[mid,version['v']])
+        validate(rounded,baseline);validate(baseline,rounded)
+        self.assertEqual(len(reviewed_invalid_umm_versions()),2,'The review exception is restricted to two source versions')
+        for change in ('end','remarks','unit','message','nonfinite'):
+            with self.subTest(change=change):
+                modified=copy.deepcopy(rounded);t=next(t for t in modified['threads'] if t['id']==mid);v=t['versions'][0]
+                if change=='end':v['units'][0]['periods'][0][1]+=1
+                if change=='remarks':v['remarks']+=' unreviewed correction'
+                if change=='unit':v['units'][0]['sub']='another-generator'
+                if change=='message':t['id']='unreviewed-message'
+                if change=='nonfinite':v['units'][0]['periods'][0][0]=float('nan')
+                with self.assertRaisesRegex(ValueError,'invalid_umm_period'):validate(modified,baseline)
+        valid=copy.deepcopy(rounded)
+        for version in next(t for t in valid['threads'] if t['id']==mid)['versions']:
+            for unit in version['units']:
+                for period in unit['periods']:period[1]=period[0]+60
+        validate(valid,baseline)
+        self.assertEqual(next(t for t in baseline['threads'] if t['id']==mid)['versions'][0]['units'][0]['periods'][0][1],1390815637)
 
 if __name__=='__main__':unittest.main()
